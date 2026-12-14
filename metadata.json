@@ -1,0 +1,6 @@
+{
+  "name": "ExplorePangkep",
+  "description": "Platform digital pariwisata, kuliner khas, UMKM lokal, peta interaktif, dan perencana perjalanan cerdas Kabupaten Pangkajene dan Kepulauan (Pangkep), Sulawesi Selatan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

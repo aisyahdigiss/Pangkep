@@ -1,0 +1,181 @@
+export type PlaceKind = "destination" | "culinary" | "umkm";
+
+export type AppPage =
+  | "home"
+  | "explore"
+  | "map"
+  | "itinerary"
+  | "culture"
+  | "profile"
+  | "detail"
+  | "favorites"
+  | "contribute"
+  | "assistant"
+  | "about"
+  | "help"
+  | "admin"
+  | "auth";
+
+export interface Category {
+  id: number;
+  slug: string;
+  name: string;
+  group_type: "wisata" | "kuliner" | "umkm";
+  description: string;
+}
+
+export interface Place {
+  id: number;
+  slug: string;
+  kind: PlaceKind;
+  category_slug: string;
+  category_label: string;
+  name: string;
+  region: string;
+  address: string;
+  lat: number;
+  lng: number;
+  image_url: string;
+  gallery_json: string;
+  summary: string;
+  description: string;
+  opening_hours: string | null;
+  hours_verified: number;
+  ticket_info: string | null;
+  ticket_verified: number;
+  price_range: string | null;
+  estimated_cost_idr: number;
+  visit_duration_min: number;
+  facilities_json: string;
+  accessibility: string | null;
+  tips: string | null;
+  menu_or_products_json: string;
+  contact_info: string | null;
+  interests_json: string;
+  is_popular: number;
+  is_local_gem: number;
+  is_demo: number;
+  status: string;
+  view_count: number;
+  avg_rating: number;
+  review_count: number;
+}
+
+export interface Review {
+  id: number;
+  place_id: number;
+  place_name?: string;
+  user_id: number | null;
+  author_name: string;
+  rating: number;
+  comment: string;
+  photo_url: string | null;
+  rating_source: string;
+  status: "pending" | "approved" | "rejected";
+  created_at: string;
+}
+
+export interface Story {
+  id: number;
+  slug: string;
+  title: string;
+  category: string;
+  read_time: string;
+  image_url: string;
+  excerpt: string;
+  content: string;
+  author: string;
+  published_at: string;
+}
+
+export interface RegionalEvent {
+  id: number;
+  slug: string;
+  title: string;
+  category: string;
+  event_date: string;
+  location: string;
+  region: string;
+  image_url: string;
+  description: string;
+  is_demo: number;
+  created_at: string;
+}
+
+export interface ItineraryStop {
+  stopId: string;
+  placeId: number;
+  name: string;
+  kind: PlaceKind;
+  categoryLabel: string;
+  region: string;
+  imageUrl: string;
+  lat: number;
+  lng: number;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  distanceFromPrevKm: number;
+  travelTimeFromPrevMin: number;
+  estimatedCostIdr: number;
+  costVerified: boolean;
+  note: string;
+}
+
+export interface ItineraryDay {
+  day: number;
+  theme: string;
+  stops: ItineraryStop[];
+  totalDistanceKm: number;
+  totalEstimatedCostIdr: number;
+}
+
+export interface SavedItinerary {
+  id: number;
+  title: string;
+  start_date?: string | null;
+  duration_days: number;
+  budget_tier: string;
+  interests: string[];
+  days: ItineraryDay[];
+  total_estimated_cost_idr: number;
+  share_code: string;
+  created_at: string;
+}
+
+export interface ItineraryPreset {
+  id: string;
+  title: string;
+  subtitle: string;
+  durationDays: 1 | 2 | 3;
+  interests: string[];
+  pace: "santai" | "seimbang" | "eksploratif";
+  budgetTier: "hemat" | "menengah" | "fleksibel";
+  placeIds: number[];
+}
+
+export interface UserProfile {
+  id: number;
+  name: string;
+  email: string;
+  role: "user" | "admin";
+  preferences: string[];
+  created_at?: string;
+}
+
+export interface Contribution {
+  id: number;
+  submitter_name: string;
+  contribution_type: "destination" | "umkm" | "photo" | "correction";
+  place_id: number | null;
+  title: string;
+  category_label: string;
+  region: string;
+  address: string | null;
+  description: string;
+  photo_url: string | null;
+  contact_info: string | null;
+  status: "pending" | "approved" | "rejected";
+  admin_note: string | null;
+  created_at: string;
+}

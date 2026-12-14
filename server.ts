@@ -1,0 +1,1590 @@
+import "dotenv/config";
+import express, { type NextFunction, type Request, type Response } from "express";
+import crypto from "node:crypto";
+import { spawn } from "node:child_process";
+import path from "node:path";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+import { GoogleGenAI, Type } from "@google/genai";
+import {
+  getDb,
+  hashPassword,
+  initializeDatabase,
+  isUsingRemoteTurso,
+  verifyPassword,
+} from "./server/db.ts";
+import { buildSmartItinerary, type PlaceRow } from "./server/itinerary.ts";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const SESSION_SECRET =
+  process.env.SESSION_SECRET?.trim() || crypto.randomBytes(32).toString("hex");
+
+interface TokenPayload {
+  userId: number;
+  email: string;
+  name: string;
+  role: "user" | "admin";
+  exp: number;
+}
+
+interface AuthedRequest extends Request {
+  auth?: TokenPayload;
+}
+
+function signToken(payload: Omit<TokenPayload, "exp">): string {
+  const full: TokenPayload = {
+    ...payload,
+    exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
+  };
+  const encoded = Buffer.from(JSON.stringify(full), "utf8").toString("base64url");
+  const sig = crypto
+    .createHmac("sha256", SESSION_SECRET)
+    .update(encoded)
+    .digest("base64url");
+  return `${encoded}.${sig}`;
+}
+
+function verifyToken(token: string): TokenPayload | null {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 2) return null;
+    const [encoded, sig] = parts;
+    const expected = crypto
+      .createHmac("sha256", SESSION_SECRET)
+      .update(encoded)
+      .digest("base64url");
+    const sigBuf = Buffer.from(sig);
+    const expBuf = Buffer.from(expected);
+    if (sigBuf.length !== expBuf.length) return null;
+    if (!crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+    const parsed = JSON.parse(
+      Buffer.from(encoded, "base64url").toString("utf8")
+    ) as TokenPayload;
+    if (!parsed.exp || parsed.exp < Date.now()) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function extractBearer(req: Request): TokenPayload | null {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
+  return verifyToken(authHeader.slice(7).trim());
+}
+
+function optionalAuth(req: AuthedRequest, _res: Response, next: NextFunction) {
+  req.auth = extractBearer(req) ?? undefined;
+  next();
+}
+
+function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
+  const payload = extractBearer(req);
+  if (!payload) {
+    res.status(401).json({ error: "Silakan masuk terlebih dahulu." });
+    return;
+  }
+  req.auth = payload;
+  next();
+}
+
+function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
+  const payload = extractBearer(req);
+  if (!payload || payload.role !== "admin") {
+    res.status(403).json({ error: "Akses khusus admin diperlukan." });
+    return;
+  }
+  req.auth = payload;
+  next();
+}
+
+function sanitizeSlug(input: string): string {
+  return (
+    input
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "")
+      .slice(0, 64) +
+    "-" +
+    crypto.randomBytes(2).toString("hex")
+  );
+}
+
+function isSafeImageUrl(url: string | undefined | null): boolean {
+  if (!url) return true;
+  if (url.startsWith("/src/assets/") || url.startsWith("/assets/")) return true;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+async function getPlacesWithRatings(filters?: {
+  kind?: string;
+  category?: string;
+  region?: string;
+  q?: string;
+  minRating?: number;
+  sort?: string;
+  includePending?: boolean;
+}) {
+  const db = getDb();
+  const whereClauses: string[] = [];
+  const args: (string | number)[] = [];
+
+  if (!filters?.includePending) {
+    whereClauses.push("p.status = 'approved'");
+  }
+  if (filters?.kind && filters.kind !== "all") {
+    whereClauses.push("p.kind = ?");
+    args.push(filters.kind);
+  }
+  if (filters?.category && filters.category !== "all") {
+    whereClauses.push("p.category_slug = ?");
+    args.push(filters.category);
+  }
+  if (filters?.region && filters.region !== "all") {
+    whereClauses.push("p.region = ?");
+    args.push(filters.region);
+  }
+  if (filters?.q && filters.q.trim() !== "") {
+    const like = `%${filters.q.trim()}%`;
+    whereClauses.push(
+      "(p.name LIKE ? OR p.summary LIKE ? OR p.region LIKE ? OR p.category_label LIKE ?)"
+    );
+    args.push(like, like, like, like);
+  }
+
+  const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
+
+  const sql = `
+    SELECT
+      p.*,
+      COALESCE(AVG(CASE WHEN r.status = 'approved' THEN r.rating END), 0) AS avg_rating,
+      COUNT(CASE WHEN r.status = 'approved' THEN r.id END) AS review_count
+    FROM places p
+    LEFT JOIN reviews r ON r.place_id = p.id
+    ${whereSql}
+    GROUP BY p.id
+  `;
+
+  const result = await db.execute({ sql, args });
+  let rows = result.rows.map((row) => ({
+    id: Number(row.id),
+    slug: String(row.slug ?? ""),
+    kind: String(row.kind ?? "destination") as "destination" | "culinary" | "umkm",
+    category_slug: String(row.category_slug ?? ""),
+    category_label: String(row.category_label ?? ""),
+    name: String(row.name ?? ""),
+    region: String(row.region ?? ""),
+    address: String(row.address ?? ""),
+    lat: Number(row.lat),
+    lng: Number(row.lng),
+    image_url: String(row.image_url ?? ""),
+    gallery_json: String(row.gallery_json ?? "[]"),
+    summary: String(row.summary ?? ""),
+    description: String(row.description ?? ""),
+    opening_hours: row.opening_hours != null ? String(row.opening_hours) : null,
+    hours_verified: Number(row.hours_verified),
+    ticket_info: row.ticket_info != null ? String(row.ticket_info) : null,
+    ticket_verified: Number(row.ticket_verified),
+    price_range: row.price_range != null ? String(row.price_range) : null,
+    estimated_cost_idr: Number(row.estimated_cost_idr),
+    visit_duration_min: Number(row.visit_duration_min),
+    facilities_json: String(row.facilities_json ?? "[]"),
+    accessibility: row.accessibility != null ? String(row.accessibility) : null,
+    tips: row.tips != null ? String(row.tips) : null,
+    menu_or_products_json: String(row.menu_or_products_json ?? "[]"),
+    contact_info: row.contact_info != null ? String(row.contact_info) : null,
+    interests_json: String(row.interests_json ?? "[]"),
+    is_popular: Number(row.is_popular),
+    is_local_gem: Number(row.is_local_gem),
+    is_demo: Number(row.is_demo),
+    status: String(row.status ?? "approved"),
+    view_count: Number(row.view_count),
+    created_at: String(row.created_at ?? ""),
+    avg_rating: Math.round(Number(row.avg_rating || 0) * 10) / 10,
+    review_count: Number(row.review_count || 0),
+  }));
+
+  if (filters?.minRating && filters.minRating > 0) {
+    rows = rows.filter((r) => r.avg_rating >= filters.minRating!);
+  }
+
+  switch (filters?.sort) {
+    case "rating":
+      rows.sort((a, b) => b.avg_rating - a.avg_rating || b.review_count - a.review_count);
+      break;
+    case "newest":
+      rows.sort((a, b) => b.id - a.id);
+      break;
+    case "local_gem":
+      rows.sort((a, b) => b.is_local_gem - a.is_local_gem || b.avg_rating - a.avg_rating);
+      break;
+    case "popular":
+    default:
+      rows.sort((a, b) => b.is_popular - a.is_popular || b.view_count - a.view_count);
+      break;
+  }
+
+  return rows;
+}
+
+function mapEventRow(row: Record<string, unknown>) {
+  return {
+    id: Number(row.id),
+    slug: String(row.slug ?? ""),
+    title: String(row.title ?? ""),
+    category: String(row.category ?? "Festival & Budaya"),
+    event_date: String(row.event_date ?? ""),
+    location: String(row.location ?? ""),
+    region: String(row.region ?? ""),
+    image_url: String(row.image_url ?? ""),
+    description: String(row.description ?? ""),
+    is_demo: Number(row.is_demo ?? 1),
+    created_at: String(row.created_at ?? ""),
+  };
+}
+
+async function startServer() {
+  await initializeDatabase();
+
+  const app = express();
+  app.use(express.json({ limit: "2mb" }));
+
+  // Health
+  app.get("/api/health", (_req, res) => {
+    res.json({
+      ok: true,
+      dbMode: isUsingRemoteTurso() ? "turso" : "local",
+    });
+  });
+
+  // Download clean source code archive (.zip)
+  app.get("/api/download-source", (_req, res) => {
+    const publicZip = path.resolve(__dirname, "public", "ExplorePangkep-source.zip");
+    const distZip = path.resolve(__dirname, "dist", "ExplorePangkep-source.zip");
+    const staticZip = fs.existsSync(publicZip)
+      ? publicZip
+      : fs.existsSync(distZip)
+        ? distZip
+        : null;
+
+    if (staticZip) {
+      res.setHeader("Cache-Control", "no-store");
+      res.download(staticZip, "ExplorePangkep-source.zip");
+      return;
+    }
+
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("Content-Disposition", 'attachment; filename="ExplorePangkep-source.zip"');
+    res.setHeader("Cache-Control", "no-store");
+
+    const archive = spawn("git", ["archive", "--format=zip", "--prefix=ExplorePangkep/", "HEAD"], {
+      cwd: __dirname,
+    });
+
+    archive.stdout.pipe(res);
+    archive.on("error", () => {
+      if (!res.headersSent) {
+        res.status(500).json({ error: "Gagal menyiapkan arsip source code." });
+      }
+    });
+    archive.on("close", (code) => {
+      if (code !== 0 && !res.headersSent) {
+        res.status(500).json({ error: "Arsip source code belum tersedia." });
+      }
+    });
+  });
+
+  // Bootstrap payload
+  app.get("/api/bootstrap", async (_req, res) => {
+    try {
+      const db = getDb();
+      const [categoriesRes, places, storiesRes, eventsRes] = await Promise.all([
+        db.execute("SELECT * FROM categories ORDER BY id ASC"),
+        getPlacesWithRatings(),
+        db.execute("SELECT * FROM stories ORDER BY id DESC"),
+        db.execute("SELECT * FROM events ORDER BY id ASC"),
+      ]);
+
+      const regions = Array.from(new Set(places.map((p) => String(p.region)))).sort();
+
+      res.json({
+        dbMode: isUsingRemoteTurso() ? "turso" : "local",
+        categories: categoriesRes.rows,
+        places,
+        stories: storiesRes.rows,
+        events: eventsRes.rows.map((r) => mapEventRow(r as Record<string, unknown>)),
+        regions,
+      });
+    } catch (err) {
+      console.error("Bootstrap error:", err);
+      res.status(500).json({ error: "Gagal memuat data awal aplikasi." });
+    }
+  });
+
+  // Public Events listing
+  app.get("/api/events", async (req, res) => {
+    try {
+      const db = getDb();
+      const category = typeof req.query.category === "string" ? req.query.category : undefined;
+      const result =
+        category && category !== "all"
+          ? await db.execute({
+              sql: "SELECT * FROM events WHERE category = ? ORDER BY id ASC",
+              args: [category],
+            })
+          : await db.execute("SELECT * FROM events ORDER BY id ASC");
+
+      res.json({
+        events: result.rows.map((r) => mapEventRow(r as Record<string, unknown>)),
+      });
+    } catch (err) {
+      console.error("Events query error:", err);
+      res.status(500).json({ error: "Gagal memuat daftar event." });
+    }
+  });
+
+  // Places listing with filters
+  app.get("/api/places", async (req, res) => {
+    try {
+      const kind = typeof req.query.kind === "string" ? req.query.kind : undefined;
+      const category = typeof req.query.category === "string" ? req.query.category : undefined;
+      const region = typeof req.query.region === "string" ? req.query.region : undefined;
+      const q = typeof req.query.q === "string" ? req.query.q : undefined;
+      const minRating = req.query.minRating ? Number(req.query.minRating) : undefined;
+      const sort = typeof req.query.sort === "string" ? req.query.sort : undefined;
+
+      const places = await getPlacesWithRatings({
+        kind,
+        category,
+        region,
+        q,
+        minRating,
+        sort,
+      });
+      res.json({ places });
+    } catch (err) {
+      console.error("Places query error:", err);
+      res.status(500).json({ error: "Gagal mengambil daftar tempat." });
+    }
+  });
+
+  // Single place detail + approved reviews
+  app.get("/api/places/:id", async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: "ID tempat tidak valid." });
+        return;
+      }
+      const db = getDb();
+      await db.execute({
+        sql: "UPDATE places SET view_count = view_count + 1 WHERE id = ?",
+        args: [id],
+      });
+
+      const places = await getPlacesWithRatings();
+      const place = places.find((p) => p.id === id);
+      if (!place) {
+        res.status(404).json({ error: "Destinasi atau usaha lokal tidak ditemukan." });
+        return;
+      }
+
+      const reviewsRes = await db.execute({
+        sql: "SELECT * FROM reviews WHERE place_id = ? AND status = 'approved' ORDER BY created_at DESC, id DESC",
+        args: [id],
+      });
+
+      res.json({ place, reviews: reviewsRes.rows });
+    } catch (err) {
+      console.error("Place detail error:", err);
+      res.status(500).json({ error: "Gagal memuat detail tempat." });
+    }
+  });
+
+  // Submit review (enters moderation queue)
+  app.post("/api/places/:id/reviews", optionalAuth, async (req: AuthedRequest, res) => {
+    try {
+      const placeId = Number(req.params.id);
+      const { authorName, rating, comment, photoUrl } = req.body ?? {};
+      const numRating = Number(rating);
+
+      if (!Number.isInteger(placeId) || placeId <= 0) {
+        res.status(400).json({ error: "ID tempat tidak valid." });
+        return;
+      }
+      if (!Number.isInteger(numRating) || numRating < 1 || numRating > 5) {
+        res.status(400).json({ error: "Rating harus antara 1 sampai 5 bintang." });
+        return;
+      }
+      if (typeof comment !== "string" || comment.trim().length < 8) {
+        res.status(400).json({ error: "Tulis ulasan minimal 8 karakter." });
+        return;
+      }
+      if (photoUrl && !isSafeImageUrl(String(photoUrl))) {
+        res.status(400).json({ error: "URL foto tidak valid." });
+        return;
+      }
+
+      const db = getDb();
+      const author = req.auth?.name || String(authorName || "").trim() || "Wisatawan Pangkep";
+
+      await db.execute({
+        sql: `INSERT INTO reviews (place_id, user_id, author_name, rating, comment, photo_url, rating_source, status, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, 'Pengguna Aplikasi', 'pending', date('now'))`,
+        args: [
+          placeId,
+          req.auth?.userId ?? null,
+          author.slice(0, 80),
+          numRating,
+          comment.trim().slice(0, 1000),
+          photoUrl ? String(photoUrl).trim() : null,
+        ],
+      });
+
+      res.status(201).json({
+        message: "Ulasan Anda telah dikirim dan sedang menunggu moderasi admin.",
+      });
+    } catch (err) {
+      console.error("Submit review error:", err);
+      res.status(500).json({ error: "Gagal mengirim ulasan." });
+    }
+  });
+
+  // Auth routes
+  app.post("/api/auth/register", async (req, res) => {
+    try {
+      const { name, email, password, preferences } = req.body ?? {};
+      if (typeof name !== "string" || name.trim().length < 2) {
+        res.status(400).json({ error: "Nama minimal 2 karakter." });
+        return;
+      }
+      if (typeof email !== "string" || !email.includes("@")) {
+        res.status(400).json({ error: "Format email tidak valid." });
+        return;
+      }
+      if (typeof password !== "string" || password.length < 6) {
+        res.status(400).json({ error: "Kata sandi minimal 6 karakter." });
+        return;
+      }
+
+      const db = getDb();
+      const normalizedEmail = email.trim().toLowerCase();
+      const existing = await db.execute({
+        sql: "SELECT id FROM users WHERE email = ?",
+        args: [normalizedEmail],
+      });
+      if (existing.rows.length > 0) {
+        res.status(409).json({ error: "Email sudah terdaftar." });
+        return;
+      }
+
+      const prefs = Array.isArray(preferences) ? preferences : ["alam", "kuliner"];
+      const pwHash = hashPassword(password);
+      const inserted = await db.execute({
+        sql: "INSERT INTO users (name, email, password_hash, role, preferences_json) VALUES (?, ?, ?, 'user', ?)",
+        args: [name.trim().slice(0, 80), normalizedEmail, pwHash, JSON.stringify(prefs)],
+      });
+
+      const userId = Number(inserted.lastInsertRowid);
+      const token = signToken({
+        userId,
+        email: normalizedEmail,
+        name: name.trim().slice(0, 80),
+        role: "user",
+      });
+
+      res.status(201).json({
+        token,
+        user: {
+          id: userId,
+          name: name.trim().slice(0, 80),
+          email: normalizedEmail,
+          role: "user",
+          preferences: prefs,
+        },
+      });
+    } catch (err) {
+      console.error("Register error:", err);
+      res.status(500).json({ error: "Gagal mendaftarkan akun." });
+    }
+  });
+
+  app.post("/api/auth/login", async (req, res) => {
+    try {
+      const { email, password } = req.body ?? {};
+      if (typeof email !== "string" || typeof password !== "string") {
+        res.status(400).json({ error: "Email dan kata sandi wajib diisi." });
+        return;
+      }
+
+      const db = getDb();
+      const normalizedEmail = email.trim().toLowerCase();
+      const found = await db.execute({
+        sql: "SELECT id, name, email, password_hash, role, preferences_json FROM users WHERE email = ?",
+        args: [normalizedEmail],
+      });
+      const row = found.rows[0];
+      if (!row || !verifyPassword(password, String(row.password_hash))) {
+        res.status(401).json({ error: "Email atau kata sandi salah." });
+        return;
+      }
+
+      const userId = Number(row.id);
+      const role = String(row.role) === "admin" ? "admin" : "user";
+      const token = signToken({
+        userId,
+        email: String(row.email),
+        name: String(row.name),
+        role,
+      });
+
+      let prefs: string[] = ["alam", "kuliner"];
+      try {
+        prefs = JSON.parse(String(row.preferences_json || "[]"));
+      } catch {
+        prefs = ["alam", "kuliner"];
+      }
+
+      res.json({
+        token,
+        user: {
+          id: userId,
+          name: String(row.name),
+          email: String(row.email),
+          role,
+          preferences: prefs,
+        },
+      });
+    } catch (err) {
+      console.error("Login error:", err);
+      res.status(500).json({ error: "Gagal masuk ke akun." });
+    }
+  });
+
+  app.get("/api/auth/me", requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      if (req.auth!.userId === 0 && req.auth!.role === "admin") {
+        res.json({
+          user: {
+            id: 0,
+            name: req.auth!.name,
+            email: req.auth!.email,
+            role: "admin",
+            preferences: ["alam", "bahari", "kuliner", "budaya"],
+          },
+        });
+        return;
+      }
+
+      const db = getDb();
+      const found = await db.execute({
+        sql: "SELECT id, name, email, role, preferences_json, created_at FROM users WHERE id = ?",
+        args: [req.auth!.userId],
+      });
+      const row = found.rows[0];
+      if (!row) {
+        res.status(404).json({ error: "Pengguna tidak ditemukan." });
+        return;
+      }
+
+      let prefs: string[] = ["alam", "kuliner"];
+      try {
+        prefs = JSON.parse(String(row.preferences_json || "[]"));
+      } catch {
+        prefs = ["alam", "kuliner"];
+      }
+
+      res.json({
+        user: {
+          id: Number(row.id),
+          name: String(row.name),
+          email: String(row.email),
+          role: String(row.role),
+          preferences: prefs,
+          created_at: String(row.created_at),
+        },
+      });
+    } catch (err) {
+      console.error("Auth me error:", err);
+      res.status(500).json({ error: "Gagal memuat profil pengguna." });
+    }
+  });
+
+  app.put("/api/auth/preferences", requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const { preferences } = req.body ?? {};
+      if (!Array.isArray(preferences)) {
+        res.status(400).json({ error: "Format preferensi tidak valid." });
+        return;
+      }
+      if (req.auth!.userId > 0) {
+        const db = getDb();
+        await db.execute({
+          sql: "UPDATE users SET preferences_json = ? WHERE id = ?",
+          args: [JSON.stringify(preferences), req.auth!.userId],
+        });
+      }
+      res.json({ preferences });
+    } catch (err) {
+      console.error("Update preferences error:", err);
+      res.status(500).json({ error: "Gagal menyimpan preferensi." });
+    }
+  });
+
+  // Favorites
+  app.get("/api/favorites", requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const db = getDb();
+      const rows = await db.execute({
+        sql: "SELECT place_id FROM favorites WHERE user_id = ? ORDER BY created_at DESC",
+        args: [req.auth!.userId],
+      });
+      res.json({ favoriteIds: rows.rows.map((r) => Number(r.place_id)) });
+    } catch (err) {
+      console.error("Favorites fetch error:", err);
+      res.status(500).json({ error: "Gagal memuat daftar favorit." });
+    }
+  });
+
+  app.post("/api/favorites/toggle", requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const placeId = Number(req.body?.placeId);
+      if (!Number.isInteger(placeId) || placeId <= 0) {
+        res.status(400).json({ error: "ID tempat tidak valid." });
+        return;
+      }
+      const db = getDb();
+      const existing = await db.execute({
+        sql: "SELECT id FROM favorites WHERE user_id = ? AND place_id = ?",
+        args: [req.auth!.userId, placeId],
+      });
+
+      let saved = false;
+      if (existing.rows.length > 0) {
+        await db.execute({
+          sql: "DELETE FROM favorites WHERE user_id = ? AND place_id = ?",
+          args: [req.auth!.userId, placeId],
+        });
+        saved = false;
+      } else {
+        await db.execute({
+          sql: "INSERT INTO favorites (user_id, place_id) VALUES (?, ?)",
+          args: [req.auth!.userId, placeId],
+        });
+        saved = true;
+      }
+
+      const all = await db.execute({
+        sql: "SELECT place_id FROM favorites WHERE user_id = ?",
+        args: [req.auth!.userId],
+      });
+
+      res.json({
+        saved,
+        favoriteIds: all.rows.map((r) => Number(r.place_id)),
+      });
+    } catch (err) {
+      console.error("Toggle favorite error:", err);
+      res.status(500).json({ error: "Gagal memperbarui favorit." });
+    }
+  });
+
+  // Smart Itinerary Planner
+  app.post("/api/itineraries/generate", async (req, res) => {
+    try {
+      const { durationDays, interests, budgetTier, pace, mustVisitIds } = req.body ?? {};
+      const db = getDb();
+      const placesRes = await db.execute(
+        "SELECT * FROM places WHERE status = 'approved'"
+      );
+      const places = placesRes.rows as unknown as PlaceRow[];
+
+      const generated = buildSmartItinerary(places, {
+        durationDays: Number(durationDays) || 1,
+        interests: Array.isArray(interests) ? interests.map(String) : ["alam", "kuliner"],
+        budgetTier:
+          budgetTier === "hemat" || budgetTier === "fleksibel"
+            ? budgetTier
+            : "menengah",
+        pace:
+          pace === "santai" || pace === "eksploratif" ? pace : "seimbang",
+        mustVisitIds: Array.isArray(mustVisitIds)
+          ? mustVisitIds.map(Number).filter((n) => Number.isInteger(n) && n > 0)
+          : [],
+      });
+
+      res.json(generated);
+    } catch (err) {
+      console.error("Generate itinerary error:", err);
+      res.status(500).json({ error: "Gagal menyusun itinerary cerdas." });
+    }
+  });
+
+  app.get("/api/itineraries", requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const db = getDb();
+      const rows = await db.execute({
+        sql: "SELECT * FROM itineraries WHERE user_id = ? ORDER BY id DESC",
+        args: [req.auth!.userId],
+      });
+      res.json({
+        itineraries: rows.rows.map((r) => ({
+          ...r,
+          id: Number(r.id),
+          duration_days: Number(r.duration_days),
+          start_date: r.start_date != null ? String(r.start_date) : null,
+          total_estimated_cost_idr: Number(r.total_estimated_cost_idr),
+          interests: JSON.parse(String(r.interests_json || "[]")),
+          days: JSON.parse(String(r.days_json || "[]")),
+        })),
+      });
+    } catch (err) {
+      console.error("Get itineraries error:", err);
+      res.status(500).json({ error: "Gagal memuat daftar perjalanan." });
+    }
+  });
+
+  app.get("/api/itineraries/share/:code", async (req, res) => {
+    try {
+      const db = getDb();
+      const rows = await db.execute({
+        sql: "SELECT * FROM itineraries WHERE share_code = ?",
+        args: [req.params.code],
+      });
+      const r = rows.rows[0];
+      if (!r) {
+        res.status(404).json({ error: "Itinerary yang dibagikan tidak ditemukan." });
+        return;
+      }
+      res.json({
+        itinerary: {
+          ...r,
+          id: Number(r.id),
+          duration_days: Number(r.duration_days),
+          start_date: r.start_date != null ? String(r.start_date) : null,
+          total_estimated_cost_idr: Number(r.total_estimated_cost_idr),
+          interests: JSON.parse(String(r.interests_json || "[]")),
+          days: JSON.parse(String(r.days_json || "[]")),
+        },
+      });
+    } catch (err) {
+      console.error("Share itinerary lookup error:", err);
+      res.status(500).json({ error: "Gagal membuka itinerary." });
+    }
+  });
+
+  app.post("/api/itineraries", optionalAuth, async (req: AuthedRequest, res) => {
+    try {
+      const { title, durationDays, startDate, budgetTier, interests, days, totalEstimatedCostIdr } =
+        req.body ?? {};
+      if (!Array.isArray(days) || days.length === 0) {
+        res.status(400).json({ error: "Rencana perjalanan tidak boleh kosong." });
+        return;
+      }
+      const shareCode = "PKP-" + crypto.randomBytes(3).toString("hex").toUpperCase();
+      const db = getDb();
+      const cleanStartDate =
+        typeof startDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(startDate.trim())
+          ? startDate.trim()
+          : null;
+      const inserted = await db.execute({
+        sql: `INSERT INTO itineraries (user_id, title, duration_days, start_date, budget_tier, interests_json, days_json, total_estimated_cost_idr, share_code)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          req.auth?.userId ?? null,
+          String(title || `Perjalanan Pangkep ${durationDays || days.length} Hari`).slice(0, 120),
+          Number(durationDays) || days.length,
+          cleanStartDate,
+          String(budgetTier || "menengah"),
+          JSON.stringify(Array.isArray(interests) ? interests : []),
+          JSON.stringify(days),
+          Number(totalEstimatedCostIdr) || 0,
+          shareCode,
+        ],
+      });
+
+      res.status(201).json({
+        id: Number(inserted.lastInsertRowid),
+        shareCode,
+        message: "Itinerary berhasil disimpan ke database.",
+      });
+    } catch (err) {
+      console.error("Save itinerary error:", err);
+      res.status(500).json({ error: "Gagal menyimpan itinerary." });
+    }
+  });
+
+  app.put("/api/itineraries/:id", requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      const { title, startDate, days, totalEstimatedCostIdr } = req.body ?? {};
+      const db = getDb();
+      const existing = await db.execute({
+        sql: "SELECT user_id FROM itineraries WHERE id = ?",
+        args: [id],
+      });
+      if (!existing.rows[0] || Number(existing.rows[0].user_id) !== req.auth!.userId) {
+        res.status(403).json({ error: "Anda tidak memiliki izin mengubah itinerary ini." });
+        return;
+      }
+
+      const cleanStartDate =
+        typeof startDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(startDate.trim())
+          ? startDate.trim()
+          : null;
+
+      await db.execute({
+        sql: "UPDATE itineraries SET title = ?, start_date = COALESCE(?, start_date), days_json = ?, total_estimated_cost_idr = ? WHERE id = ?",
+        args: [
+          String(title || "Perjalanan Pangkep").slice(0, 120),
+          cleanStartDate,
+          JSON.stringify(days),
+          Number(totalEstimatedCostIdr) || 0,
+          id,
+        ],
+      });
+      res.json({ message: "Perubahan itinerary disimpan." });
+    } catch (err) {
+      console.error("Update itinerary error:", err);
+      res.status(500).json({ error: "Gagal memperbarui itinerary." });
+    }
+  });
+
+  app.delete("/api/itineraries/:id", requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      const db = getDb();
+      const existing = await db.execute({
+        sql: "SELECT user_id FROM itineraries WHERE id = ?",
+        args: [id],
+      });
+      if (!existing.rows[0] || Number(existing.rows[0].user_id) !== req.auth!.userId) {
+        res.status(403).json({ error: "Anda tidak memiliki izin menghapus itinerary ini." });
+        return;
+      }
+      await db.execute({ sql: "DELETE FROM itineraries WHERE id = ?", args: [id] });
+      res.json({ message: "Itinerary dihapus." });
+    } catch (err) {
+      console.error("Delete itinerary error:", err);
+      res.status(500).json({ error: "Gagal menghapus itinerary." });
+    }
+  });
+
+  // Community Contributions
+  app.get("/api/contributions/mine", requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const db = getDb();
+      const rows = await db.execute({
+        sql: "SELECT * FROM contributions WHERE user_id = ? ORDER BY id DESC",
+        args: [req.auth!.userId],
+      });
+      res.json({ contributions: rows.rows });
+    } catch (err) {
+      console.error("My contributions error:", err);
+      res.status(500).json({ error: "Gagal memuat daftar kontribusi." });
+    }
+  });
+
+  app.post("/api/contributions", optionalAuth, async (req: AuthedRequest, res) => {
+    try {
+      const {
+        submitterName,
+        contributionType,
+        placeId,
+        title,
+        categoryLabel,
+        region,
+        address,
+        description,
+        photoUrl,
+        contactInfo,
+      } = req.body ?? {};
+
+      const validTypes = ["destination", "umkm", "photo", "correction"];
+      if (!validTypes.includes(contributionType)) {
+        res.status(400).json({ error: "Jenis kontribusi tidak valid." });
+        return;
+      }
+      if (typeof title !== "string" || title.trim().length < 3) {
+        res.status(400).json({ error: "Judul usulan minimal 3 karakter." });
+        return;
+      }
+      if (typeof description !== "string" || description.trim().length < 10) {
+        res.status(400).json({ error: "Deskripsi minimal 10 karakter." });
+        return;
+      }
+      if (photoUrl && !isSafeImageUrl(String(photoUrl))) {
+        res.status(400).json({ error: "URL foto harus menggunakan http atau https." });
+        return;
+      }
+
+      const db = getDb();
+      const name = req.auth?.name || String(submitterName || "").trim() || "Warga Pangkep";
+
+      await db.execute({
+        sql: `INSERT INTO contributions (user_id, submitter_name, contribution_type, place_id, title, category_label, region, address, description, photo_url, contact_info, status)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+        args: [
+          req.auth?.userId ?? null,
+          name.slice(0, 80),
+          contributionType,
+          placeId ? Number(placeId) : null,
+          title.trim().slice(0, 120),
+          String(categoryLabel || "Wisata Alam").slice(0, 60),
+          String(region || "Pangkajene").slice(0, 60),
+          address ? String(address).trim().slice(0, 200) : null,
+          description.trim().slice(0, 1200),
+          photoUrl ? String(photoUrl).trim() : null,
+          contactInfo ? String(contactInfo).trim().slice(0, 120) : null,
+        ],
+      });
+
+      res.status(201).json({
+        message: "Terima kasih! Kontribusi Anda telah masuk antrean verifikasi admin sebelum dipublikasikan.",
+      });
+    } catch (err) {
+      console.error("Create contribution error:", err);
+      res.status(500).json({ error: "Gagal mengirim kontribusi." });
+    }
+  });
+
+  // Smart Travel Assistant (Gemini API grounded in Turso DB)
+  app.post("/api/assistant/chat", async (req, res) => {
+    try {
+      const { message, history } = req.body ?? {};
+      if (typeof message !== "string" || message.trim().length === 0) {
+        res.status(400).json({ error: "Pertanyaan tidak boleh kosong." });
+        return;
+      }
+
+      const apiKey = process.env.GEMINI_API_KEY?.trim();
+      if (!apiKey) {
+        res.status(503).json({
+          error: "Layanan Smart Travel Assistant belum terhubung ke GEMINI_API_KEY di Secrets.",
+        });
+        return;
+      }
+
+      const db = getDb();
+      const [places, eventsRes, storiesRes] = await Promise.all([
+        getPlacesWithRatings(),
+        db.execute("SELECT * FROM events ORDER BY id ASC"),
+        db.execute("SELECT title, category, excerpt FROM stories ORDER BY id DESC"),
+      ]);
+
+      const catalogText = places
+        .map(
+          (p) =>
+            `[ID:${p.id}] ${p.name} | Jenis:${p.kind} | Kategori:${p.category_label} | Wilayah:${p.region} | Ringkasan:${p.summary} | Biaya_Estimasi:Rp${p.estimated_cost_idr} (${p.ticket_verified ? "Terverifikasi" : "Estimasi"}) | Jam:${p.opening_hours || "Belum tersedia"} | Tag:${p.interests_json} | Kontak:${p.contact_info || "Belum tersedia"} | Rating_Internal:${p.avg_rating} (${p.review_count} ulasan)`
+        )
+        .join("\n");
+
+      const eventsText = eventsRes.rows
+        .map(
+          (e) =>
+            `- ${String(e.title)} | Kategori:${String(e.category)} | Jadwal:${String(e.event_date)} | Lokasi:${String(e.location)} (Kec. ${String(e.region)}) | ${Number(e.is_demo) === 1 ? "Estimasi" : "Terverifikasi"} | ${String(e.description)}`
+        )
+        .join("\n");
+
+      const storiesText = storiesRes.rows
+        .map((s) => `- ${String(s.title)} (${String(s.category)}): ${String(s.excerpt)}`)
+        .join("\n");
+
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            "User-Agent": "aistudio-build",
+          },
+        },
+      });
+
+      const conversationContext = Array.isArray(history)
+        ? history
+            .slice(-6)
+            .map((h: { role?: string; text?: string }) => `${h.role === "user" ? "Pengguna" : "Asisten"}: ${h.text || ""}`)
+            .join("\n")
+        : "";
+
+      const prompt = conversationContext
+        ? `Riwayat percakapan:\n${conversationContext}\n\nPertanyaan terbaru pengguna: ${message.trim()}`
+        : message.trim();
+
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: prompt,
+        config: {
+          systemInstruction: `Anda adalah Smart Travel Assistant resmi untuk aplikasi "ExplorePangkep" (Kabupaten Pangkajene dan Kepulauan, Sulawesi Selatan).
+ATURAN KETAT:
+1. Jawab HANYA berdasarkan katalog destinasi, kuliner, UMKM, event/festival, serta catatan budaya Pangkep yang tersedia di bawah ini.
+2. DILARANG KERAS mengarang tempat baru, harga tiket pasti, jam buka pasti, alamat, atau fasilitas yang tidak ada di katalog. Jika informasi berstatus "Estimasi" atau "Belum tersedia", jelaskan secara wajar bahwa angka/jadwal tersebut merupakan perkiraan dan dapat dikonfirmasi langsung di lokasi.
+3. Ketika pengguna meminta rencana perjalanan berdasarkan durasi, minat (alam, bahari, budaya, keluarga, kuliner, UMKM), atau anggaran, susun urutan kunjungan realistis per hari beserta perkiraan biaya yang jujur berdasarkan katalog.
+4. Gunakan bahasa Indonesia yang ramah, ringkas, terstruktur, dan membantu wisatawan sekaligus mendukung UMKM lokal Pangkep.
+5. Kembalikan respons JSON sesuai skema: reply (teks jawaban ramah), dan recommendedPlaceIds (array ID angka tempat dari katalog yang relevan dengan jawaban).
+
+KATALOG DESTINASI, KULINER & UMKM EXPLOREPANGKEP:
+${catalogText}
+
+EVENT & FESTIVAL PANGKEP:
+${eventsText}
+
+BUDAYA & CERITA LOKAL PANGKEP:
+${storiesText}`,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              reply: {
+                type: Type.STRING,
+                description: "Jawaban asisten wisata dalam Bahasa Indonesia yang informatif dan jujur berdasarkan katalog.",
+              },
+              recommendedPlaceIds: {
+                type: Type.ARRAY,
+                items: { type: Type.INTEGER },
+                description: "Daftar ID tempat dari katalog yang disebut atau direkomendasikan.",
+              },
+            },
+            required: ["reply", "recommendedPlaceIds"],
+          },
+        },
+      });
+
+      const rawText = (response.text ?? "{}").trim();
+      let parsed: { reply?: string; recommendedPlaceIds?: number[] } = {};
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        parsed = { reply: rawText, recommendedPlaceIds: [] };
+      }
+
+      const validIds = new Set(places.map((p) => p.id));
+      const recIds = Array.isArray(parsed.recommendedPlaceIds)
+        ? parsed.recommendedPlaceIds.filter((id) => validIds.has(Number(id))).slice(0, 4)
+        : [];
+
+      res.json({
+        reply: parsed.reply || "Maaf, saya belum menemukan informasi yang sesuai di katalog Pangkep.",
+        recommendedPlaces: places.filter((p) => recIds.includes(p.id)),
+      });
+    } catch (err) {
+      console.error("Assistant chat error:", err);
+      res.status(500).json({
+        error: "Terjadi kendala saat menghubungi Smart Travel Assistant. Pastikan kunci API valid.",
+      });
+    }
+  });
+
+  // Admin bootstrap status & auth (per SecureCoder first-run claim pattern)
+  app.get("/api/admin/bootstrap-status", async (_req, res) => {
+    try {
+      const hasPasscodeEnv = Boolean(process.env.ADMIN_PASSCODE?.trim());
+      const db = getDb();
+      const row = await db.execute({
+        sql: "SELECT value FROM app_settings WHERE key = 'admin_passcode_hash'",
+        args: [],
+      });
+      res.json({
+        hasPasscodeEnv,
+        isClaimed: row.rows.length > 0,
+      });
+    } catch (err) {
+      console.error("Admin bootstrap status error:", err);
+      res.status(500).json({ error: "Gagal memeriksa status admin." });
+    }
+  });
+
+  app.post("/api/admin/claim", async (req, res) => {
+    try {
+      if (process.env.ADMIN_PASSCODE?.trim()) {
+        res.status(403).json({ error: "Passcode admin dikelola melalui Secrets environment." });
+        return;
+      }
+      const { passcode } = req.body ?? {};
+      if (typeof passcode !== "string" || passcode.length < 6) {
+        res.status(400).json({ error: "Passcode admin minimal 6 karakter." });
+        return;
+      }
+      const db = getDb();
+      const existing = await db.execute({
+        sql: "SELECT value FROM app_settings WHERE key = 'admin_passcode_hash'",
+        args: [],
+      });
+      if (existing.rows.length > 0) {
+        res.status(409).json({ error: "Akses admin sudah diklaim sebelumnya." });
+        return;
+      }
+
+      const hashed = hashPassword(passcode);
+      await db.execute({
+        sql: "INSERT INTO app_settings (key, value) VALUES ('admin_passcode_hash', ?)",
+        args: [hashed],
+      });
+
+      const token = signToken({
+        userId: 0,
+        email: "admin@pangkep.local",
+        name: "Admin ExplorePangkep",
+        role: "admin",
+      });
+
+      res.status(201).json({ token, message: "Akses admin berhasil diaktifkan." });
+    } catch (err) {
+      console.error("Admin claim error:", err);
+      res.status(500).json({ error: "Gagal mengklaim akses admin." });
+    }
+  });
+
+  app.post("/api/admin/login", async (req, res) => {
+    try {
+      const { passcode } = req.body ?? {};
+      if (typeof passcode !== "string" || !passcode) {
+        res.status(400).json({ error: "Masukkan passcode admin." });
+        return;
+      }
+
+      const envPass = process.env.ADMIN_PASSCODE?.trim();
+      let valid = false;
+
+      if (envPass) {
+        const a = Buffer.from(passcode);
+        const b = Buffer.from(envPass);
+        valid = a.length === b.length && crypto.timingSafeEqual(a, b);
+      } else {
+        const db = getDb();
+        const existing = await db.execute({
+          sql: "SELECT value FROM app_settings WHERE key = 'admin_passcode_hash'",
+          args: [],
+        });
+        if (existing.rows[0]) {
+          valid = verifyPassword(passcode, String(existing.rows[0].value));
+        }
+      }
+
+      if (!valid) {
+        res.status(401).json({ error: "Passcode admin tidak sesuai." });
+        return;
+      }
+
+      const token = signToken({
+        userId: 0,
+        email: "admin@pangkep.local",
+        name: "Admin ExplorePangkep",
+        role: "admin",
+      });
+
+      res.json({ token });
+    } catch (err) {
+      console.error("Admin login error:", err);
+      res.status(500).json({ error: "Gagal masuk sebagai admin." });
+    }
+  });
+
+  // Protected Admin Routes
+  app.get("/api/admin/overview", requireAdmin, async (_req, res) => {
+    try {
+      const db = getDb();
+      const [places, usersRes, contribsRes, reviewsRes, itinRes, eventsRes] = await Promise.all([
+        getPlacesWithRatings({ includePending: true }),
+        db.execute("SELECT id, name, email, role, created_at FROM users ORDER BY id DESC"),
+        db.execute("SELECT * FROM contributions ORDER BY id DESC"),
+        db.execute(
+          `SELECT r.*, p.name AS place_name
+           FROM reviews r
+           LEFT JOIN places p ON p.id = r.place_id
+           ORDER BY r.id DESC`
+        ),
+        db.execute("SELECT COUNT(*) as cnt FROM itineraries"),
+        db.execute("SELECT * FROM events ORDER BY id ASC"),
+      ]);
+
+      const totalViews = places.reduce((sum, p) => sum + p.view_count, 0);
+      const events = eventsRes.rows.map((r) => mapEventRow(r as Record<string, unknown>));
+
+      res.json({
+        stats: {
+          destinations: places.filter((p) => p.kind === "destination").length,
+          culinary: places.filter((p) => p.kind === "culinary").length,
+          umkm: places.filter((p) => p.kind === "umkm").length,
+          eventsCount: events.length,
+          users: usersRes.rows.length,
+          pendingContributions: contribsRes.rows.filter((c) => c.status === "pending").length,
+          pendingReviews: reviewsRes.rows.filter((r) => r.status === "pending").length,
+          itinerariesSaved: Number(itinRes.rows[0]?.cnt ?? 0),
+          totalViews,
+        },
+        places,
+        events,
+        users: usersRes.rows,
+        contributions: contribsRes.rows,
+        reviews: reviewsRes.rows,
+      });
+    } catch (err) {
+      console.error("Admin overview error:", err);
+      res.status(500).json({ error: "Gagal memuat ringkasan admin." });
+    }
+  });
+
+  app.post("/api/admin/places", requireAdmin, async (req, res) => {
+    try {
+      const b = req.body ?? {};
+      if (!b.name || !b.kind || !b.categorySlug || !b.region) {
+        res.status(400).json({ error: "Nama, jenis, kategori, dan wilayah wajib diisi." });
+        return;
+      }
+      if (b.imageUrl && !isSafeImageUrl(String(b.imageUrl))) {
+        res.status(400).json({ error: "URL gambar tidak valid." });
+        return;
+      }
+      const db = getDb();
+      const slug = sanitizeSlug(String(b.name));
+      const defaultImg =
+        b.kind === "culinary"
+          ? "/src/assets/images/pangkep_kuliner_sop_saudara_1797221897812.jpg"
+          : b.kind === "umkm"
+            ? "/src/assets/images/pangkep_umkm_dange_craft_1797221896093.jpg"
+            : "/src/assets/images/rammang_rammang_hero_1797221897340.jpg";
+
+      const img = b.imageUrl ? String(b.imageUrl).trim() : defaultImg;
+
+      await db.execute({
+        sql: `INSERT INTO places (
+          slug, kind, category_slug, category_label, name, region, address,
+          lat, lng, image_url, gallery_json, summary, description,
+          opening_hours, hours_verified, ticket_info, ticket_verified,
+          price_range, estimated_cost_idr, visit_duration_min,
+          facilities_json, accessibility, tips, menu_or_products_json,
+          contact_info, interests_json, is_popular, is_local_gem, is_demo, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved')`,
+        args: [
+          slug,
+          String(b.kind),
+          String(b.categorySlug),
+          String(b.categoryLabel || b.categorySlug),
+          String(b.name).trim(),
+          String(b.region).trim(),
+          String(b.address || `${b.region}, Kabupaten Pangkep`),
+          Number(b.lat) || -4.8372,
+          Number(b.lng) || 119.5528,
+          img,
+          JSON.stringify([img]),
+          String(b.summary || b.description || "").slice(0, 220),
+          String(b.description || b.summary || ""),
+          b.openingHours ? String(b.openingHours) : null,
+          b.hoursVerified ? 1 : 0,
+          b.ticketInfo ? String(b.ticketInfo) : null,
+          b.ticketVerified ? 1 : 0,
+          b.priceRange ? String(b.priceRange) : null,
+          Number(b.estimatedCostIdr) || 0,
+          Number(b.visitDurationMin) || 90,
+          JSON.stringify(Array.isArray(b.facilities) ? b.facilities : []),
+          b.accessibility ? String(b.accessibility) : null,
+          b.tips ? String(b.tips) : null,
+          JSON.stringify(Array.isArray(b.menuOrProducts) ? b.menuOrProducts : []),
+          b.contactInfo ? String(b.contactInfo) : null,
+          JSON.stringify(Array.isArray(b.interests) ? b.interests : [b.kind === "culinary" ? "kuliner" : "alam"]),
+          b.isPopular ? 1 : 0,
+          b.isLocalGem ? 1 : 0,
+          b.isDemo === false ? 0 : 1,
+        ],
+      });
+
+      res.status(201).json({ message: "Tempat berhasil ditambahkan." });
+    } catch (err) {
+      console.error("Admin create place error:", err);
+      res.status(500).json({ error: "Gagal menambahkan data tempat." });
+    }
+  });
+
+  app.put("/api/admin/places/:id", requireAdmin, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const b = req.body ?? {};
+      if (b.imageUrl && !isSafeImageUrl(String(b.imageUrl))) {
+        res.status(400).json({ error: "URL gambar tidak valid." });
+        return;
+      }
+      const db = getDb();
+      await db.execute({
+        sql: `UPDATE places SET
+          name = COALESCE(?, name),
+          region = COALESCE(?, region),
+          address = COALESCE(?, address),
+          summary = COALESCE(?, summary),
+          description = COALESCE(?, description),
+          opening_hours = ?,
+          hours_verified = ?,
+          ticket_info = ?,
+          ticket_verified = ?,
+          price_range = ?,
+          estimated_cost_idr = COALESCE(?, estimated_cost_idr),
+          image_url = COALESCE(?, image_url),
+          is_popular = COALESCE(?, is_popular),
+          is_local_gem = COALESCE(?, is_local_gem),
+          status = COALESCE(?, status)
+        WHERE id = ?`,
+        args: [
+          b.name ?? null,
+          b.region ?? null,
+          b.address ?? null,
+          b.summary ?? null,
+          b.description ?? null,
+          b.openingHours ?? null,
+          b.hoursVerified ? 1 : 0,
+          b.ticketInfo ?? null,
+          b.ticketVerified ? 1 : 0,
+          b.priceRange ?? null,
+          b.estimatedCostIdr !== undefined ? Number(b.estimatedCostIdr) : null,
+          b.imageUrl ?? null,
+          b.isPopular !== undefined ? (b.isPopular ? 1 : 0) : null,
+          b.isLocalGem !== undefined ? (b.isLocalGem ? 1 : 0) : null,
+          b.status ?? null,
+          id,
+        ],
+      });
+      res.json({ message: "Informasi tempat diperbarui." });
+    } catch (err) {
+      console.error("Admin update place error:", err);
+      res.status(500).json({ error: "Gagal memperbarui tempat." });
+    }
+  });
+
+  app.delete("/api/admin/places/:id", requireAdmin, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const db = getDb();
+      await db.execute({ sql: "DELETE FROM places WHERE id = ?", args: [id] });
+      res.json({ message: "Data tempat dihapus." });
+    } catch (err) {
+      console.error("Admin delete place error:", err);
+      res.status(500).json({ error: "Gagal menghapus data tempat." });
+    }
+  });
+
+  app.patch("/api/admin/contributions/:id", requireAdmin, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const { status, adminNote } = req.body ?? {};
+      if (!["approved", "rejected"].includes(status)) {
+        res.status(400).json({ error: "Status moderasi tidak valid." });
+        return;
+      }
+      const db = getDb();
+      const found = await db.execute({
+        sql: "SELECT * FROM contributions WHERE id = ?",
+        args: [id],
+      });
+      const c = found.rows[0];
+      if (!c) {
+        res.status(404).json({ error: "Kontribusi tidak ditemukan." });
+        return;
+      }
+
+      await db.execute({
+        sql: "UPDATE contributions SET status = ?, admin_note = ? WHERE id = ?",
+        args: [status, adminNote ? String(adminNote) : null, id],
+      });
+
+      // When approved and it's a new destination or UMKM, publish into places table
+      if (status === "approved" && (c.contribution_type === "destination" || c.contribution_type === "umkm")) {
+        const kind = c.contribution_type === "umkm" ? "umkm" : "destination";
+        const catSlug = kind === "umkm" ? "produk-umkm" : "wisata-alam";
+        const defaultImg =
+          kind === "umkm"
+            ? "/src/assets/images/pangkep_umkm_dange_craft_1797221896093.jpg"
+            : "/src/assets/images/rammang_rammang_hero_1797221897340.jpg";
+        const img = c.photo_url ? String(c.photo_url) : defaultImg;
+
+        await db.execute({
+          sql: `INSERT INTO places (
+            slug, kind, category_slug, category_label, name, region, address,
+            lat, lng, image_url, gallery_json, summary, description,
+            contact_info, interests_json, is_local_gem, is_demo, status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, -4.8372, 119.5528, ?, ?, ?, ?, ?, ?, 1, 0, 'approved')`,
+          args: [
+            sanitizeSlug(String(c.title)),
+            kind,
+            catSlug,
+            String(c.category_label),
+            String(c.title),
+            String(c.region),
+            String(c.address || `${c.region}, Kabupaten Pangkep`),
+            img,
+            JSON.stringify([img]),
+            String(c.description).slice(0, 180),
+            String(c.description),
+            c.contact_info ? String(c.contact_info) : null,
+            JSON.stringify([kind === "umkm" ? "umkm" : "alam"]),
+          ],
+        });
+      }
+
+      res.json({ message: `Kontribusi ${status === "approved" ? "disetujui" : "ditolak"}.` });
+    } catch (err) {
+      console.error("Admin moderate contribution error:", err);
+      res.status(500).json({ error: "Gagal memproses kontribusi." });
+    }
+  });
+
+  app.patch("/api/admin/reviews/:id", requireAdmin, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const { status } = req.body ?? {};
+      if (!["approved", "rejected"].includes(status)) {
+        res.status(400).json({ error: "Status ulasan tidak valid." });
+        return;
+      }
+      const db = getDb();
+      await db.execute({
+        sql: "UPDATE reviews SET status = ? WHERE id = ?",
+        args: [status, id],
+      });
+      res.json({ message: `Ulasan ${status === "approved" ? "ditampilkan" : "ditolak"}.` });
+    } catch (err) {
+      console.error("Admin moderate review error:", err);
+      res.status(500).json({ error: "Gagal memoderasi ulasan." });
+    }
+  });
+
+  app.post("/api/admin/categories", requireAdmin, async (req, res) => {
+    try {
+      const { name, groupType, description } = req.body ?? {};
+      if (!name || !groupType) {
+        res.status(400).json({ error: "Nama dan grup kategori wajib diisi." });
+        return;
+      }
+      const db = getDb();
+      const slug = sanitizeSlug(String(name));
+      await db.execute({
+        sql: "INSERT INTO categories (slug, name, group_type, description) VALUES (?, ?, ?, ?)",
+        args: [slug, String(name).trim(), String(groupType), String(description || "")],
+      });
+      res.status(201).json({ message: "Kategori ditambahkan." });
+    } catch (err) {
+      console.error("Admin create category error:", err);
+      res.status(500).json({ error: "Gagal menambah kategori." });
+    }
+  });
+
+  app.post("/api/admin/events", requireAdmin, async (req, res) => {
+    try {
+      const b = req.body ?? {};
+      if (!b.title || !b.eventDate || !b.location) {
+        res.status(400).json({ error: "Judul, jadwal, dan lokasi event wajib diisi." });
+        return;
+      }
+      if (b.imageUrl && !isSafeImageUrl(String(b.imageUrl))) {
+        res.status(400).json({ error: "URL gambar event tidak valid." });
+        return;
+      }
+      const db = getDb();
+      const slug = sanitizeSlug(String(b.title));
+      const img = b.imageUrl
+        ? String(b.imageUrl).trim()
+        : "/src/assets/images/pangkep_geopark_heritage_1797221896664.jpg";
+
+      await db.execute({
+        sql: `INSERT INTO events (slug, title, category, event_date, location, region, image_url, description, is_demo)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          slug,
+          String(b.title).trim().slice(0, 140),
+          String(b.category || "Festival & Budaya").trim(),
+          String(b.eventDate).trim(),
+          String(b.location).trim(),
+          String(b.region || "Pangkajene").trim(),
+          img,
+          String(b.description || "").trim(),
+          b.isDemo === false ? 0 : 1,
+        ],
+      });
+      res.status(201).json({ message: "Event berhasil ditambahkan." });
+    } catch (err) {
+      console.error("Admin create event error:", err);
+      res.status(500).json({ error: "Gagal menambahkan event." });
+    }
+  });
+
+  app.put("/api/admin/events/:id", requireAdmin, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const b = req.body ?? {};
+      if (b.imageUrl && !isSafeImageUrl(String(b.imageUrl))) {
+        res.status(400).json({ error: "URL gambar event tidak valid." });
+        return;
+      }
+      const db = getDb();
+      await db.execute({
+        sql: `UPDATE events SET
+          title = COALESCE(?, title),
+          category = COALESCE(?, category),
+          event_date = COALESCE(?, event_date),
+          location = COALESCE(?, location),
+          region = COALESCE(?, region),
+          image_url = COALESCE(?, image_url),
+          description = COALESCE(?, description),
+          is_demo = COALESCE(?, is_demo)
+        WHERE id = ?`,
+        args: [
+          b.title ?? null,
+          b.category ?? null,
+          b.eventDate ?? null,
+          b.location ?? null,
+          b.region ?? null,
+          b.imageUrl ?? null,
+          b.description ?? null,
+          b.isDemo !== undefined ? (b.isDemo ? 1 : 0) : null,
+          id,
+        ],
+      });
+      res.json({ message: "Data event diperbarui." });
+    } catch (err) {
+      console.error("Admin update event error:", err);
+      res.status(500).json({ error: "Gagal memperbarui event." });
+    }
+  });
+
+  app.delete("/api/admin/events/:id", requireAdmin, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const db = getDb();
+      await db.execute({ sql: "DELETE FROM events WHERE id = ?", args: [id] });
+      res.json({ message: "Event dihapus." });
+    } catch (err) {
+      console.error("Admin delete event error:", err);
+      res.status(500).json({ error: "Gagal menghapus event." });
+    }
+  });
+
+  // Vite dev middleware or static production build
+  const distPath = path.resolve(__dirname, "dist");
+  if (process.env.NODE_ENV !== "production") {
+    const { createServer } = await import("vite");
+    const vite = await createServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+  } else if (fs.existsSync(distPath)) {
+    app.use(express.static(distPath));
+    app.get("*", (_req, res) => {
+      res.sendFile(path.join(distPath, "index.html"));
+    });
+  }
+
+  const port = Number(process.env.PORT) || 3000;
+  app.listen(port, "0.0.0.0", () => {
+    console.log(`ExplorePangkep server running on http://0.0.0.0:${port}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error("Failed to start server:", err);
+  process.exit(1);
+});

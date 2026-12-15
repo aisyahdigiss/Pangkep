@@ -59,5 +59,7 @@ export function districtUmkmCount(places: Place[], districtName: string): number
 
 export function districtUmkmListings(places: Place[], districtName: string): Place[] {
   const key = districtKey(districtName);
-  return realUmkmListings(places).filter((p) => districtKey(p.region) === key);
+  return places.filter(
+    (p) => (p.kind === "culinary" || p.kind === "umkm") && districtKey(p.region) === key
+  );
 }

@@ -36,7 +36,7 @@ import {
 } from "../utils/maps";
 
 const FALLBACK_DETAIL_IMAGE = "/src/assets/images/rammang_rammang_hero_1797221897340.jpg";
-const QRIS_DEFAULT_SRC = "/src/assets/images/pangkep_umkm_dange_craft_1797221896093.jpg";
+
 
 type BuyerOrderRecord = {
   code: string;
@@ -204,7 +204,10 @@ export function PlaceDetailView({
     api
       .getUmkmByPlace(placeId)
       .then((res) => {
-        if (active) setStore(res.store);
+        if (active) {
+          setStore(res.store);
+          if (!res.store?.qris_image_url?.trim()) setPaymentMethod("bayar_nanti");
+        }
       })
       .catch(() => {
         // Toko UMKM opsional; halaman tetap tampil tanpa katalog produk
@@ -422,6 +425,10 @@ export function PlaceDetailView({
     }
     if (pickupMode === "draiv" && deliveryAddress.trim().length < 5) {
       onNotify("Isi alamat / patokan pengantaran untuk opsi Antar.", "error");
+      return;
+    }
+    if (paymentMethod === "qris" && !store.qris_image_url?.trim()) {
+      onNotify("Toko ini belum punya QRIS merchant. Silakan pilih Bayar Nanti / Bayar di Tempat.", "error");
       return;
     }
     if (paymentMethod === "qris" && !proofImage) {
@@ -1112,21 +1119,27 @@ export function PlaceDetailView({
                         {[
                           { id: "qris" as const, label: "Bayar Sekarang via QRIS (QRIS Dinamis)" },
                           { id: "bayar_nanti" as const, label: "Bayar Nanti / Bayar di Tempat (COD / Ambil)" },
-                        ].map((opt) => (
+                        ].map((opt) => {
+                          const qrisDisabled = opt.id === "qris" && !store.qris_image_url?.trim();
+                          return (
                           <button
                             key={opt.id}
                             type="button"
+                            disabled={qrisDisabled}
                             onClick={() => setPaymentMethod(opt.id)}
                             className={`flex min-h-[48px] items-center gap-2 rounded-xl border px-3 text-left text-xs font-bold ${
-                              paymentMethod === opt.id
-                                ? "border-[#059669] bg-[#ECFDF5] text-[#047857]"
-                                : "border-[#172B25]/12 bg-white text-[#64748B]"
+                              qrisDisabled
+                                ? "cursor-not-allowed border-[#172B25]/10 bg-[#F8FAF9] text-[#94A3B8] opacity-70"
+                                : paymentMethod === opt.id
+                                  ? "border-[#059669] bg-[#ECFDF5] text-[#047857]"
+                                  : "border-[#172B25]/12 bg-white text-[#64748B]"
                             }`}
                           >
                             <QrCode className="h-4 w-4 shrink-0" />
-                            <span>{opt.label}</span>
+                            <span>{qrisDisabled ? "Bayar Sekarang via QRIS — belum tersedia" : opt.label}</span>
                           </button>
-                        ))}
+                          );
+                        })}
                       </div>
 
                       {paymentMethod === "bayar_nanti" ? (
@@ -1134,20 +1147,47 @@ export function PlaceDetailView({
                           Tanpa perlu upload bukti bayar. Pembayaran dilakukan langsung saat
                           pesanan diterima atau diambil di lokasi UMKM.
                         </p>
+                      ) : !store.qris_image_url?.trim() ? (
+                        <div className="rounded-2xl border-2 border-dashed border-[#94A3B8]/60 bg-[#F8FAF9] p-4 text-center">
+                          <div className="mx-auto flex h-44 w-44 items-center justify-center rounded-2xl border-2 border-dashed border-[#94A3B8]/70 bg-white">
+                            <QrCode className="h-20 w-20 text-[#94A3B8]" aria-hidden="true" />
+                          </div>
+                          <p className="mt-3 text-sm font-extrabold text-[#172B25]">
+                            QRIS belum tersedia di toko ini
+                          </p>
+                          <p className="mx-auto mt-1 max-w-[320px] text-xs leading-relaxed text-[#64748B]">
+                            Toko ini belum punya QRIS merchant asli. Silakan pilih Bayar Nanti /
+                            Bayar di Tempat (COD). Pembayaran dilakukan saat pesanan diterima atau
+                            diambil.
+                          </p>
+                          <p className="mt-2 text-sm font-extrabold text-[#172B25] tabular-nums">
+                            Total Bayar: Rp{orderTotal.toLocaleString("id-ID")}
+                          </p>
+                          <span className="mt-2 inline-block rounded-full bg-white px-3 py-1 font-mono text-xs font-extrabold text-[#047857]">
+                            #{orderCode}
+                          </span>
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => setPaymentMethod("bayar_nanti")}
+                              className="mt-3 inline-flex min-h-[48px] items-center rounded-full bg-[#059669] px-5 text-sm font-bold text-white hover:bg-[#047857]"
+                            >
+                              Gunakan Bayar Nanti
+                            </button>
+                          </div>
+                        </div>
                       ) : (
                         <div className="space-y-3 rounded-2xl border border-[#059669]/25 bg-[#ECFDF5]/50 p-4">
                           <div className="flex flex-col items-center gap-2">
                             <img
-                              src={store.qris_image_url || QRIS_DEFAULT_SRC}
+                              src={store.qris_image_url}
                               alt="QRIS toko untuk pembayaran"
-                              onError={imageFallbackHandler(QRIS_DEFAULT_SRC)}
+                              onError={imageFallbackHandler(FALLBACK_DETAIL_IMAGE)}
                               referrerPolicy="no-referrer"
                               className="h-44 w-44 rounded-2xl border border-[#172B25]/10 bg-white object-contain p-2"
                             />
                             <p className="text-center text-[11px] font-semibold text-[#64748B]">
-                              {store.qris_image_url
-                                ? "QRIS milik toko ini"
-                                : "QRIS default ExplorePangkep — toko belum punya QRIS sendiri"}
+                              QRIS milik toko ini
                             </p>
                             <p className="text-base font-extrabold text-[#172B25] tabular-nums">
                               Total Bayar: Rp{orderTotal.toLocaleString("id-ID")}
@@ -1156,7 +1196,7 @@ export function PlaceDetailView({
                               #{orderCode}
                             </span>
                             <a
-                              href={store.qris_image_url || QRIS_DEFAULT_SRC}
+                              href={store.qris_image_url}
                               download={`QRIS-${orderCode}`}
                               target="_blank"
                               rel="noopener noreferrer"

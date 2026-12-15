@@ -54,7 +54,10 @@ import type {
   Story,
   UmkmProfile,
   UserProfile,
+  DistrictOverrides,
+  SiteSettings,
 } from "./types";
+import { parseSiteSettings } from "./lib/siteSettings";
 import { OFFLINE_BANNER_TEXT } from "./utils/offlineCache";
 
 interface ExploreFilterState {
@@ -169,6 +172,8 @@ export default function App() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [places, setPlaces] = useState<Place[]>([]);
   const [umkmStores, setUmkmStores] = useState<UmkmProfile[]>([]);
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>({});
+  const [districtOverrides, setDistrictOverrides] = useState<DistrictOverrides>({});
   const [stories, setStories] = useState<Story[]>([]);
   const [events, setEvents] = useState<RegionalEvent[]>([]);
   const [regions, setRegions] = useState<string[]>([]);
@@ -333,6 +338,8 @@ export default function App() {
       setEvents(data.events || []);
       setRegions(data.regions);
       setUmkmStores(data.umkmStores || []);
+      setSiteSettings(parseSiteSettings(data.siteSettings));
+      setDistrictOverrides(data.districtOverrides || {});
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Gagal memuat data Pangkep.");
     } finally {
@@ -673,6 +680,7 @@ export default function App() {
               <HomeView
                 places={places}
                 umkmStores={umkmStores}
+                siteSettings={siteSettings}
                 onSelectPlace={handleSelectPlace}
                 onNavigate={navigate}
               />
@@ -799,9 +807,9 @@ export default function App() {
 
             {page === "about" && <AboutView onNavigate={navigate} />}
 
-            {page === "about-pangkep" && <AboutPangkepView onNavigate={navigate} places={places} umkmStores={umkmStores} onSelectPlace={handleSelectPlace} />} 
+            {page === "about-pangkep" && <AboutPangkepView onNavigate={navigate} places={places} umkmStores={umkmStores} onSelectPlace={handleSelectPlace} aboutHeroImage={siteSettings.aboutHeroImage} homeTitle={siteSettings.homeTitle} homeSubtitle={siteSettings.homeSubtitle} districtOverrides={districtOverrides} />} 
 
-            {page === "maritime" && <MaritimeView />}
+            {page === "maritime" && <MaritimeView heroImage={siteSettings.maritimeHeroImage} />}
 
             {page === "help" && <HelpCenterView onNavigate={navigate} />}
 

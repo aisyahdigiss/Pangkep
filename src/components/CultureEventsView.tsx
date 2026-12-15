@@ -8,7 +8,21 @@ import {
   X,
 } from "lucide-react";
 import type { AppPage, Place, RegionalEvent, Story } from "../types";
+import { eventStatusLabel } from "./AdminCrudSections";
 import { PlaceCard } from "./PlaceCard";
+
+function formatEventDate(ev: RegionalEvent): string {
+  const fmt = (raw?: string) => {
+    if (!raw) return "";
+    const d = new Date(raw + (raw.length === 10 ? "T00:00:00" : ""));
+    if (Number.isNaN(d.getTime())) return raw;
+    return d.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+  };
+  const start = fmt(ev.start_date || ev.event_date);
+  const end = fmt(ev.end_date);
+  if (start && end && end !== start) return start + " \u2013 " + end;
+  return start || ev.event_date || "Jadwal menyusul";
+}
 
 interface CultureEventsViewProps {
   events: RegionalEvent[];
@@ -154,6 +168,14 @@ export function CultureEventsView({
                   <div>
                     <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#075B43]">
                       <span>{ev.category}</span>
+                      {(() => {
+                        const st = eventStatusLabel(ev);
+                        return (
+                          <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${st.cls}`}>
+                            {st.label}
+                          </span>
+                        );
+                      })()}
                     </div>
                     <h3 className="mt-1 text-base font-extrabold text-[#172B25]">
                       {ev.title}
@@ -166,7 +188,10 @@ export function CultureEventsView({
                   <div className="mt-4 space-y-1 border-t border-[#172B25]/6 pt-3 text-xs text-[#64748B]">
                     <p className="flex items-center gap-1.5 font-semibold text-[#172B25]">
                       <Calendar className="h-3.5 w-3.5 shrink-0 text-[#075B43]" />
-                      <span>{ev.event_date}</span>
+                      <span>
+                        {formatEventDate(ev)}
+                        {ev.event_time ? ` \u00b7 ${ev.event_time}` : ""}
+                      </span>
                     </p>
                     <p className="flex items-center gap-1.5">
                       <MapPin className="h-3.5 w-3.5 shrink-0 text-[#075B43]" />
@@ -339,6 +364,15 @@ export function CultureEventsView({
             <p className="mt-6 text-base leading-relaxed text-[#172B25]">
               {activeStory.content}
             </p>
+            {activeStory.meaning ? (
+              <div className="mt-6 rounded-2xl bg-[#EAF4EF] p-5">
+                <p className="text-xs font-bold tracking-wide text-[#075B43]">MAKNA & FILOSOFI</p>
+                <p className="mt-2 text-sm leading-relaxed text-[#172B25]">{activeStory.meaning}</p>
+              </div>
+            ) : null}
+            {activeStory.region ? (
+              <p className="mt-4 text-xs font-semibold text-[#64748B]">Kecamatan asal: Kec. {activeStory.region}</p>
+            ) : null}
           </div>
         </div>
       )}

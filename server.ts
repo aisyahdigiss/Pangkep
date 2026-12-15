@@ -2924,7 +2924,7 @@ ${storiesText}`,
         args: [ownerName, email, hashPassword(`admin-${Date.now()}`), wa],
       });
       const userId = Number(userRes.lastInsertRowid);
-      await db.execute({
+      const profileRes = await db.execute({
         sql: `INSERT INTO umkm_profiles (user_id, owner_name, business_name, category, region, village, whatsapp, payment_method, qris_image_url, place_id, status)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved')`,
         args: [
@@ -2940,7 +2940,28 @@ ${storiesText}`,
           b.placeId ? Number(b.placeId) : null,
         ],
       });
-      res.status(201).json({ message: "UMKM baru berhasil ditambahkan." });
+      const profileId = Number(profileRes.lastInsertRowid);
+      if (Array.isArray(b.products)) {
+        for (const p of b.products as Array<Record<string, unknown>>) {
+          const pname = String(p?.name ?? "").trim();
+          if (!pname) continue;
+          const pimage = String(p?.imageUrl ?? p?.image_url ?? "").trim();
+          if (pimage && !isSafeImageUrl(pimage)) continue;
+          await db.execute({
+            sql: "INSERT INTO products (umkm_id, name, price, unit, description, image_url, is_available) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            args: [
+              profileId,
+              pname.slice(0, 160),
+              Number(p.price) || 0,
+              String(p.unit || "porsi").slice(0, 40),
+              String(p.description ?? "").slice(0, 1000),
+              pimage || null,
+              p.isAvailable === false || p.is_available === 0 ? 0 : 1,
+            ],
+          });
+        }
+      }
+      res.status(201).json({ message: "UMKM baru berhasil ditambahkan.", id: profileId });
     } catch (err) {
       logServerError("Admin create umkm error:", err);
       res.status(500).json({ error: "Gagal menambahkan UMKM." });

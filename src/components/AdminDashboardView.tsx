@@ -1209,6 +1209,7 @@ export function AdminDashboardView({
               <div>
                 <label className="text-xs font-bold text-[#172B25]">Kecamatan *</label>
                 <input
+                  list="admin-district-options"
                   type="text"
                   required
                   value={formRegion}
@@ -1216,6 +1217,12 @@ export function AdminDashboardView({
                   className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm"
                 />
               </div>
+
+              <datalist id="admin-district-options">
+                {["Liukang Tangaya","Liukang Kalmas","Liukang Tupabbiring","Pangkajene","Balocci","Bungoro","Labakkang","Ma'rang","Segeri","Minasate'ne","Mandalle","Tondong Tallasa","Liukang Tupabbiring Utara"].map((d) => (
+                  <option key={d} value={d} />
+                ))}
+              </datalist>
 
               <div className="sm:col-span-2">
                 <label className="text-xs font-bold text-[#172B25]">Alamat</label>
@@ -1298,6 +1305,73 @@ export function AdminDashboardView({
                   <input type="file" accept="image/*" className="sr-only" onChange={(e) => void handleImageFile(e.target.files?.[0], "place")} />
                 </label>
                 {formImageUrl && <img src={formImageUrl} alt="Pratinjau foto tempat" onError={imageFallbackHandler("/src/assets/images/rammang_rammang_hero_1797221897340.jpg")} className="mt-2 h-28 w-44 rounded-xl object-cover" />}
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="text-xs font-bold text-[#172B25]">Tingkat Akses / Aksesibilitas</label>
+                <input
+                  type="text"
+                  value={formAccessibility}
+                  onChange={(e) => setFormAccessibility(e.target.value)}
+                  placeholder="mis. 20 menit jalan kaki, medan terjal, perlu sandal gunung"
+                  className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="text-xs font-bold text-[#172B25]">Tips Perjalanan / Tips Pengunjung</label>
+                <textarea
+                  rows={3}
+                  value={formTips}
+                  onChange={(e) => setFormTips(e.target.value)}
+                  placeholder="mis. Bawa sandal gunung anti-selip, uang tunai pecahan kecil, pakaian ganti & dry bag, sunblock, air minum, power bank"
+                  className="mt-1 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] p-3 text-sm"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="text-xs font-bold text-[#172B25]">Menu / Produk & Harga (satu per baris, untuk kuliner/UMKM)</label>
+                <textarea
+                  rows={3}
+                  value={formMenuText}
+                  onChange={(e) => setFormMenuText(e.target.value)}
+                  placeholder={"Sop Saudara \u2014 Rp25.000\nBandeng tanpa duri \u2014 Rp45.000"}
+                  className="mt-1 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] p-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-[#172B25]">Info Kontak / WhatsApp</label>
+                <input
+                  type="text"
+                  value={formContact}
+                  onChange={(e) => setFormContact(e.target.value)}
+                  placeholder="mis. 0812-xxxx-xxxx"
+                  className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-[#172B25]">Kisaran Harga</label>
+                <input
+                  type="text"
+                  value={formPriceRange}
+                  onChange={(e) => setFormPriceRange(e.target.value)}
+                  placeholder="mis. Rp10.000 \u2013 Rp50.000"
+                  className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-[#172B25]">Estimasi Biaya Kunjungan (Rp)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={formEstimatedCost}
+                  onChange={(e) => setFormEstimatedCost(e.target.value)}
+                  placeholder="mis. 50000"
+                  className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm"
+                />
               </div>
 
               <label className="flex items-center gap-2 text-xs font-semibold text-[#172B25]">
@@ -1425,6 +1499,7 @@ export function AdminDashboardView({
               <div>
                 <label className="text-xs font-bold text-[#172B25]">Kecamatan *</label>
                 <input
+                  list="admin-district-options"
                   type="text"
                   required
                   value={evRegion}

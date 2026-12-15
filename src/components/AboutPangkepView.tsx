@@ -30,7 +30,7 @@ import {
   type WilayahDistrictRaw,
   type WilayahVillageRaw,
 } from "../api";
-import type { AppPage, Place, UmkmProfile } from "../types";
+import type { AppPage, DistrictOverrides, Place, UmkmProfile } from "../types";
 import { districtUmkmCount, districtUmkmListings, totalUmkmCount } from "../lib/umkmCounts";
 import { fetchDistrictTemps, haversineKm, DISTRICT_COORDS, type DistrictTempMap } from "../lib/districtWeather";
 import { fallbackVillages } from "../lib/wilayah";
@@ -374,6 +374,21 @@ const FUN_FACTS: FunFact[] = [
   },
 ];
 
+function applyDistrictOverrides(list: District[], overrides?: DistrictOverrides): District[] {
+  if (!overrides || Object.keys(overrides).length === 0) return list;
+  return list.map((d) => {
+    const o = overrides[d.code];
+    if (!o) return d;
+    return {
+      ...d,
+      commodities: o.commodities && o.commodities.length > 0 ? o.commodities : d.commodities,
+      summary: o.summary?.trim() ? o.summary : d.summary,
+      photo: o.photo?.trim() ? o.photo : d.photo,
+      photoAlt: o.photoAlt?.trim() ? o.photoAlt : d.photoAlt,
+    };
+  });
+}
+
 function mergeDistricts(apiDistricts: WilayahDistrictRaw[]): District[] {
   const officialNameByCode = new Map(apiDistricts.map((d) => [d.code, d.name]));
   const merged: District[] = DISTRICT_PROFILES.map(({ fallbackName, ...profile }) => ({
@@ -434,13 +449,22 @@ export function AboutPangkepView({
   places = [],
   umkmStores = [],
   onSelectPlace,
+  aboutHeroImage,
+  homeTitle,
+  homeSubtitle,
+  districtOverrides,
 }: {
   onNavigate: (page: AppPage, opts?: AboutPangkepFilter) => void;
   places?: Place[];
   umkmStores?: UmkmProfile[];
   /** Buka detail wisata/UMKM dari panel kecamatan; App meneruskan handler-nya. */
   onSelectPlace?: (place: Place) => void;
+  aboutHeroImage?: string;
+  homeTitle?: string;
+  homeSubtitle?: string;
+  districtOverrides?: DistrictOverrides;
 }) {
+  const heroSrc = aboutHeroImage?.trim() ? aboutHeroImage : aboutHeroSrc;
   const [tab, setTab] = useState<FilterTab>("all");
   const [query, setQuery] = useState("");
 
@@ -481,14 +505,27 @@ export function AboutPangkepView({
       if (!Array.isArray(res.data) || res.data.length === 0) {
         throw new Error("Data kecamatan resmi kosong.");
       }
-      setDistricts(mergeDistricts(res.data));
+      setDistricts(applyDistrictOverrides(mergeDistricts(res.data), districtOverrides));
       setDistrictUpdatedAt(res.meta?.updated_at ?? null);
       setDistrictSource("live");
     } catch {
-      setDistricts(FALLBACK_DISTRICTS);
+      setDistricts(applyDistrictOverrides(FALLBACK_DISTRICTS, districtOverrides));
       setDistrictSource("fallback");
     }
-  }, []);
+  }, [districtOverrides]);
+
+  // Perubahan override dari Admin langsung menimpa tampilan tanpa reload panjang.
+  useEffect(() => {
+    setDistricts((prev) =>
+      applyDistrictOverrides(
+        prev.map((d) => {
+          const base = FALLBACK_DISTRICTS.find((f) => f.code === d.code);
+          return base ? { ...d, ...base, name: d.name } : d;
+        }),
+        districtOverrides
+      )
+    );
+  }, [districtOverrides]);
 
   useEffect(() => {
     void loadDistricts();
@@ -677,7 +714,7 @@ export function AboutPangkepView({
       {/* 1. Hero About Pangkep — panorama karst & sawah, data resmi wilayah.id 73.10 */}
       <section className="relative overflow-hidden rounded-[28px] shadow-[0_28px_60px_-36px_rgba(7,91,67,0.85)]">
         <img
-          src={aboutHeroSrc}
+          src={heroSrc}
           alt="Panorama udara pegunungan karst dan hamparan sawah hijau Kabupaten Pangkajene dan Kepulauan"
           className="h-[340px] w-full object-cover sm:h-[380px] lg:h-[420px]"
           loading="eager"

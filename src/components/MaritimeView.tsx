@@ -233,7 +233,8 @@ const SAFETY_STYLES: Record<
   },
 };
 
-export function MaritimeView() {
+export function MaritimeView({ heroImage }: { heroImage?: string } = {}) {
+  const heroSrc = heroImage?.trim() ? heroImage : marineHeroSrc;
   const [pointId, setPointId] = useState<string>("panambungan");
   const [weather, setWeather] = useState<MarineWeather | null>(null);
   const [weatherLoading, setWeatherLoading] = useState(true);
@@ -370,7 +371,7 @@ export function MaritimeView() {
         aria-labelledby="maritime-weather-heading"
       >
         <img
-          src={marineHeroSrc}
+          src={heroSrc}
           alt="Panorama udara gugusan pulau tropis pasir putih Kepulauan Spermonde Pangkep saat cahaya keemasan"
           className="absolute inset-0 h-full w-full object-cover"
           onError={imageFallbackHandler(FALLBACK_SRC)}

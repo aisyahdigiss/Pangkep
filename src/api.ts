@@ -169,6 +169,21 @@ export const api = {
   getMyUmkmStore: () =>
     apiFetch<{ store: UmkmProfile | null; products: Product[] }>("/api/umkm/mine"),
 
+  updateMyUmkmStore: (payload: {
+    ownerName?: string;
+    businessName?: string;
+    category?: string;
+    region?: string;
+    village?: string | null;
+    whatsapp?: string;
+    paymentMethod?: "qris" | "bayar_nanti";
+    qrisImageUrl?: string | null;
+  }) =>
+    apiFetch<{ message: string; store: UmkmProfile }>("/api/umkm/mine", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
   createProduct: (payload: {
     name: string;
     price: number;
@@ -232,6 +247,12 @@ export const api = {
     }>("/api/admin/users"),
 
   getMe: () => apiFetch<{ user: UserProfile }>("/api/auth/me"),
+
+  updateProfile: (payload: { name?: string; phone?: string }) =>
+    apiFetch<{ message: string; user: UserProfile }>("/api/auth/profile", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
 
   updatePreferences: (preferences: string[]) =>
     apiFetch<{ preferences: string[] }>("/api/auth/preferences", {

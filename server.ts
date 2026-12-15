@@ -1355,6 +1355,78 @@ export async function createApp() {
     }
   });
 
+  // Pembeli & mitra dapat mengubah nama dan nomor WhatsApp akunnya sendiri
+  app.put("/api/auth/profile", requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      if (req.auth!.userId === 0) {
+        res.status(400).json({ error: "Profil admin demo tidak dapat diubah dari halaman ini." });
+        return;
+      }
+      const b = req.body ?? {};
+      const db = getDb();
+      const found = await db.execute({
+        sql: "SELECT id, name, email, role, phone, preferences_json, created_at FROM users WHERE id = ?",
+        args: [req.auth!.userId],
+      });
+      const row = found.rows[0];
+      if (!row) {
+        res.status(404).json({ error: "Pengguna tidak ditemukan." });
+        return;
+      }
+
+      let nextName = String(row.name ?? "");
+      if (b.name !== undefined) {
+        const cleanName = typeof b.name === "string" ? b.name.trim() : "";
+        if (cleanName.length < 2) {
+          res.status(400).json({ error: "Nama minimal 2 karakter." });
+          return;
+        }
+        nextName = cleanName.slice(0, 80);
+      }
+
+      let nextPhone = row.phone == null ? null : String(row.phone);
+      if (b.phone !== undefined) {
+        const wa = normalizeWhatsapp(b.phone);
+        if (wa && !isValidWhatsapp(wa)) {
+          res.status(400).json({ error: "Nomor WhatsApp tidak valid (10-15 digit, format 08xxx/628xxx)." });
+          return;
+        }
+        nextPhone = wa || null;
+      }
+
+      await db.execute({
+        sql: "UPDATE users SET name = ?, phone = ? WHERE id = ?",
+        args: [nextName, nextPhone, req.auth!.userId],
+      });
+
+      let prefs: string[] = ["alam", "kuliner"];
+      try {
+        prefs = JSON.parse(String(row.preferences_json || "[]"));
+      } catch {
+        prefs = ["alam", "kuliner"];
+      }
+      const role = normalizeRole(row.role);
+      const umkm = role === "umkm" ? await getUmkmProfileForUser(req.auth!.userId) : null;
+
+      res.json({
+        message: "Profil berhasil diperbarui.",
+        user: {
+          id: Number(row.id),
+          name: nextName,
+          email: String(row.email),
+          role,
+          phone: nextPhone,
+          preferences: prefs,
+          umkm,
+          created_at: String(row.created_at),
+        },
+      });
+    } catch (err) {
+      logServerError("Update profile error:", err);
+      res.status(500).json({ error: "Gagal memperbarui profil." });
+    }
+  });
+
   app.get("/api/auth/me", requireAuth, async (req: AuthedRequest, res) => {
     try {
       if (req.auth!.userId === 0 && req.auth!.role === "admin") {
@@ -2275,6 +2347,21 @@ ${storiesText}`;
   });
 
   // Mitra UMKM product management
+  // Rute "/mine" harus dideklarasikan sebelum "/:id" agar tidak tertangkap sebagai id.
+  app.get("/api/umkm/mine", requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const profile = await getUmkmProfileForUser(req.auth!.userId);
+      if (!profile) {
+        res.json({ store: null, products: [] });
+        return;
+      }
+      res.json({ store: profile, products: await getProductsForStore(profile.id) });
+    } catch (err) {
+      logServerError("My UMKM error:", err);
+      res.status(500).json({ error: "Gagal memuat data toko Anda." });
+    }
+  });
+
   app.get("/api/umkm/:id", async (req, res) => {
     try {
       const id = Number(req.params.id);
@@ -2296,17 +2383,89 @@ ${storiesText}`;
     }
   });
 
-  app.get("/api/umkm/mine", requireAuth, async (req: AuthedRequest, res) => {
+  // Mitra UMKM dapat mengubah profil tokonya sendiri (termasuk nomor WhatsApp)
+  app.put("/api/umkm/mine", requireAuth, async (req: AuthedRequest, res) => {
     try {
       const profile = await getUmkmProfileForUser(req.auth!.userId);
       if (!profile) {
-        res.json({ store: null, products: [] });
+        res.status(403).json({ error: "Akun ini tidak terdaftar sebagai mitra UMKM." });
         return;
       }
-      res.json({ store: profile, products: await getProductsForStore(profile.id) });
+      const b = req.body ?? {};
+
+      const ownerName = typeof b.ownerName === "string" && b.ownerName.trim() ? b.ownerName.trim().slice(0, 80) : profile.owner_name;
+      const businessName = typeof b.businessName === "string" && b.businessName.trim() ? b.businessName.trim().slice(0, 120) : profile.business_name;
+      const category = typeof b.category === "string" && b.category.trim() ? b.category.trim().slice(0, 40) : profile.category;
+      const region = typeof b.region === "string" && b.region.trim() ? b.region.trim().slice(0, 60) : profile.region;
+      const village =
+        b.village !== undefined
+          ? typeof b.village === "string" && b.village.trim()
+            ? b.village.trim().slice(0, 80)
+            : null
+          : profile.village ?? null;
+
+      if (ownerName.length < 2) {
+        res.status(400).json({ error: "Nama pemilik minimal 2 karakter." });
+        return;
+      }
+      if (businessName.length < 2) {
+        res.status(400).json({ error: "Nama usaha/toko minimal 2 karakter." });
+        return;
+      }
+      if (region.length < 2) {
+        res.status(400).json({ error: "Kecamatan di Pangkep wajib dipilih." });
+        return;
+      }
+
+      const waNumber = b.whatsapp !== undefined ? normalizeWhatsapp(b.whatsapp) : profile.whatsapp;
+      if (!isValidWhatsapp(waNumber)) {
+        res.status(400).json({ error: "Nomor WhatsApp toko tidak valid (10-15 digit, format 08xxx/628xxx)." });
+        return;
+      }
+
+      const currentPayment = profile.payment_method === "qris" ? "qris" : "bayar_nanti";
+      const paymentMethod =
+        b.paymentMethod === "qris" || b.paymentMethod === "bayar_nanti" ? b.paymentMethod : currentPayment;
+      let qrisImageUrl =
+        b.qrisImageUrl !== undefined
+          ? typeof b.qrisImageUrl === "string" && b.qrisImageUrl.trim()
+            ? b.qrisImageUrl.trim()
+            : null
+          : profile.qris_image_url ?? null;
+      if (qrisImageUrl && !isSafeImageUrl(qrisImageUrl)) {
+        res.status(400).json({ error: "URL gambar QRIS tidak valid." });
+        return;
+      }
+      if (paymentMethod === "qris" && !qrisImageUrl) {
+        res.status(400).json({ error: "Upload foto QRIS atau pilih Belum Punya QRIS." });
+        return;
+      }
+      if (paymentMethod !== "qris") qrisImageUrl = null;
+
+      const db = getDb();
+      await db.execute({
+        sql: `UPDATE umkm_profiles SET
+          owner_name = ?, business_name = ?, category = ?, region = ?, village = ?,
+          whatsapp = ?, payment_method = ?, qris_image_url = ?
+          WHERE id = ? AND user_id = ?`,
+        args: [
+          ownerName,
+          businessName,
+          category,
+          region,
+          village,
+          waNumber,
+          paymentMethod,
+          qrisImageUrl,
+          profile.id,
+          req.auth!.userId,
+        ],
+      });
+      const updated = await getUmkmProfileForUser(req.auth!.userId);
+      res.json({ message: "Profil toko berhasil diperbarui.", store: updated });
     } catch (err) {
-      logServerError("My UMKM error:", err);
-      res.status(500).json({ error: "Gagal memuat data toko Anda." });
+      logServerError("Update my UMKM error:", err);
+      res.status(500).json({ error: "Gagal memperbarui profil toko." });
     }
   });
 

@@ -53,6 +53,7 @@ interface ProfileAndAuthViewProps {
   onSelectPlace: (place: Place) => void;
   onNavigate: (page: AppPage) => void;
   onPreferencesUpdated: (prefs: string[]) => void;
+  onUserUpdated: (user: UserProfile) => void;
   onNotify: (msg: string, type?: "success" | "error") => void;
 }
 
@@ -127,6 +128,7 @@ export function ProfileAndAuthView({
   onSelectPlace,
   onNavigate,
   onPreferencesUpdated,
+  onUserUpdated,
   onNotify,
 }: ProfileAndAuthViewProps) {
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
@@ -722,6 +724,10 @@ export function ProfileAndAuthView({
         </button>
       </div>
 
+      {role !== "admin" && (
+        <EditAccountCard user={user} onUserUpdated={onUserUpdated} onNotify={onNotify} />
+      )}
+
       {role === "pembeli" && (
         <>
           <section className="rounded-3xl border border-[#172B25]/8 bg-white p-6">
@@ -854,6 +860,7 @@ export function ProfileAndAuthView({
           onNotify={onNotify}
           onSelectPlace={onSelectPlace}
           places={places}
+          onStoreUpdated={(store) => onUserUpdated({ ...user, umkm: store })}
         />
       )}
 
@@ -950,20 +957,273 @@ function BuyerOrdersPanel() {
   );
 }
 
+function EditAccountCard({
+  user,
+  onUserUpdated,
+  onNotify,
+}: {
+  user: UserProfile;
+  onUserUpdated: (user: UserProfile) => void;
+  onNotify: (msg: string, type?: "success" | "error") => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(user.name);
+  const [phone, setPhone] = useState(user.phone || "");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setName(user.name);
+    setPhone(user.phone || "");
+  }, [user.id, user.name, user.phone]);
+
+  const normalizeWa = (value: string) => {
+    const digits = value.replace(/[^\d]/g, "");
+    if (!digits) return "";
+    if (digits.startsWith("62")) return digits;
+    if (digits.startsWith("0")) return `62${digits.slice(1)}`;
+    if (digits.startsWith("8")) return `62${digits}`;
+    return digits;
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (name.trim().length < 2) {
+      onNotify("Nama minimal 2 karakter.", "error");
+      return;
+    }
+    const wa = normalizeWa(phone);
+    if (wa && (wa.length < 10 || wa.length > 15)) {
+      onNotify("Nomor WhatsApp tidak valid (10-15 digit, format 08xxx/628xxx).", "error");
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await api.updateProfile({ name: name.trim(), phone: wa });
+      onUserUpdated(res.user);
+      setPhone(res.user.phone || "");
+      setEditing(false);
+      onNotify(res.message || "Profil berhasil diperbarui.", "success");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Gagal memperbarui profil.", "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="rounded-3xl border border-[#172B25]/8 bg-white p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="flex items-center gap-2 text-base font-bold text-[#172B25]">
+            <User className="h-4 w-4 text-[#047857]" />
+            Profil Akun
+          </h2>
+          <p className="mt-1 text-xs text-[#64748B]">
+            Ubah nama dan nomor WhatsApp akun Anda sendiri. Nomor ini dipakai untuk dihubungi pembeli.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setEditing((v) => !v)}
+          className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[#047857]/25 bg-white px-4 text-xs font-bold text-[#047857] hover:bg-[#ECFDF5]"
+        >
+          <Pencil className="h-3.5 w-3.5" />
+          {editing ? "Tutup" : "Edit Profil"}
+        </button>
+      </div>
+
+      {!editing ? (
+        <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="rounded-2xl bg-[#FAFAFC] p-3.5">
+            <dt className="text-[10px] font-bold tracking-wide text-[#64748B] uppercase">Nama</dt>
+            <dd className="mt-1 text-sm font-bold break-words text-[#172B25]">{user.name}</dd>
+          </div>
+          <div className="rounded-2xl bg-[#FAFAFC] p-3.5">
+            <dt className="text-[10px] font-bold tracking-wide text-[#64748B] uppercase">Email</dt>
+            <dd className="mt-1 text-sm font-bold break-all text-[#172B25]">{user.email}</dd>
+          </div>
+          <div className="rounded-2xl bg-[#FAFAFC] p-3.5">
+            <dt className="text-[10px] font-bold tracking-wide text-[#64748B] uppercase">WhatsApp</dt>
+            <dd className="mt-1 text-sm font-bold break-words text-[#172B25]">
+              {user.phone ? user.phone : <span className="font-medium text-[#94A3B8]">Belum diisi</span>}
+            </dd>
+          </div>
+        </dl>
+      ) : (
+        <form onSubmit={handleSave} className="mt-4 grid grid-cols-1 gap-3 rounded-2xl bg-[#FAFAFC] p-4 sm:grid-cols-2">
+          <div>
+            <label className="text-xs font-bold text-[#172B25]">Nama Lengkap</label>
+            <input
+              type="text"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Nama Anda"
+              className="mt-1 h-11 w-full rounded-xl border border-[#172B25]/12 bg-white px-3.5 text-sm focus:border-[#059669] focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-bold text-[#172B25]">Nomor WhatsApp</label>
+            <input
+              type="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              onBlur={() => setPhone(normalizeWa(phone))}
+              placeholder="0812xxxxxxx"
+              className="mt-1 h-11 w-full rounded-xl border border-[#172B25]/12 bg-white px-3.5 text-sm focus:border-[#059669] focus:outline-none"
+            />
+            <p className="mt-1 text-[10px] text-[#64748B]">
+              Format otomatis menjadi 628xxx. Kosongkan jika belum punya.
+            </p>
+          </div>
+          <div className="sm:col-span-2">
+            <label className="text-xs font-bold text-[#172B25]">Email</label>
+            <input
+              type="email"
+              disabled
+              value={user.email}
+              className="mt-1 h-11 w-full cursor-not-allowed rounded-xl border border-[#172B25]/12 bg-[#F1F5F9] px-3.5 text-sm text-[#64748B]"
+            />
+          </div>
+          <div className="flex flex-wrap gap-2 sm:col-span-2">
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-full bg-[#059669] px-5 text-sm font-bold text-white hover:bg-[#047857] disabled:opacity-60"
+            >
+              {saving ? "Menyimpan..." : "Simpan Profil"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditing(false)}
+              className="inline-flex min-h-[42px] items-center rounded-full border border-[#172B25]/12 px-5 text-sm font-semibold text-[#64748B]"
+            >
+              Batal
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
 function UmkmPartnerPanel({
   store,
   places,
   onSelectPlace,
   onNotify,
+  onStoreUpdated,
 }: {
   store: UmkmProfile;
   places: Place[];
   onSelectPlace: (place: Place) => void;
   onNotify: (msg: string, type?: "success" | "error") => void;
+  onStoreUpdated: (store: UmkmProfile) => void;
 }) {
   const badge = statusBadge(store.status);
   const [showProducts, setShowProducts] = useState(false);
+  const [editing, setEditing] = useState(false);
   const linkedPlace = store.place_id ? places.find((p) => p.id === store.place_id) : null;
+
+  const [ownerName, setOwnerName] = useState(store.owner_name);
+  const [businessName, setBusinessName] = useState(store.business_name);
+  const [category, setCategory] = useState(store.category || "Kuliner");
+  const [region, setRegion] = useState(store.region || "Pangkajene");
+  const [village, setVillage] = useState(store.village || "");
+  const [villages, setVillages] = useState<Village[]>([]);
+  const [whatsapp, setWhatsapp] = useState(store.whatsapp || "");
+  const [paymentMethod, setPaymentMethod] = useState<"qris" | "bayar_nanti">(
+    store.payment_method === "qris" ? "qris" : "bayar_nanti"
+  );
+  const [qrisImageUrl, setQrisImageUrl] = useState(store.qris_image_url || "");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!editing) return;
+    setOwnerName(store.owner_name);
+    setBusinessName(store.business_name);
+    setCategory(store.category || "Kuliner");
+    setRegion(store.region || "Pangkajene");
+    setVillage(store.village || "");
+    setWhatsapp(store.whatsapp || "");
+    setPaymentMethod(store.payment_method === "qris" ? "qris" : "bayar_nanti");
+    setQrisImageUrl(store.qris_image_url || "");
+  }, [editing, store]);
+
+  useEffect(() => {
+    if (!editing) return;
+    let active = true;
+    const code = REGION_TO_CODE[region];
+    if (!code) {
+      setVillages([]);
+      return;
+    }
+    fetchVillages(code)
+      .then((list) => {
+        if (active) setVillages(list);
+      })
+      .catch(() => {
+        if (active) setVillages([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [editing, region]);
+
+  const normalizeWa = (value: string) => {
+    const digits = value.replace(/[^\d]/g, "");
+    if (!digits) return "";
+    if (digits.startsWith("62")) return digits;
+    if (digits.startsWith("0")) return `62${digits.slice(1)}`;
+    if (digits.startsWith("8")) return `62${digits}`;
+    return digits;
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (ownerName.trim().length < 2) {
+      onNotify("Nama pemilik minimal 2 karakter.", "error");
+      return;
+    }
+    if (businessName.trim().length < 2) {
+      onNotify("Nama usaha/toko minimal 2 karakter.", "error");
+      return;
+    }
+    const wa = normalizeWa(whatsapp);
+    if (!wa || wa.length < 10 || wa.length > 15) {
+      onNotify("Nomor WhatsApp toko tidak valid (10-15 digit, format 08xxx/628xxx).", "error");
+      return;
+    }
+    if (paymentMethod === "qris" && !qrisImageUrl) {
+      onNotify("Upload foto QRIS atau pilih Belum Punya QRIS.", "error");
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await api.updateMyUmkmStore({
+        ownerName: ownerName.trim(),
+        businessName: businessName.trim(),
+        category,
+        region,
+        village: village || null,
+        whatsapp: wa,
+        paymentMethod,
+        qrisImageUrl: paymentMethod === "qris" ? qrisImageUrl : null,
+      });
+      onStoreUpdated(res.store);
+      setEditing(false);
+      onNotify(res.message || "Profil toko berhasil diperbarui.", "success");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Gagal memperbarui profil toko.", "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const categoryOptions = BUSINESS_CATEGORIES.includes(category)
+    ? BUSINESS_CATEGORIES
+    : [category, ...BUSINESS_CATEGORIES];
+  const regionOptions = PANGKEP_REGIONS.includes(region) ? PANGKEP_REGIONS : [region, ...PANGKEP_REGIONS];
 
   return (
     <div className="space-y-6">
@@ -977,7 +1237,21 @@ function UmkmPartnerPanel({
             <p className="mt-1 text-xs text-[#64748B]">
               {store.category} · Kec. {store.region} · {store.owner_name}
             </p>
-            <p className="text-xs text-[#64748B]">WhatsApp toko: {store.whatsapp}</p>
+            <p className="text-xs text-[#64748B]">
+              WhatsApp toko:{" "}
+              {store.whatsapp ? (
+                <a
+                  href={`https://wa.me/${store.whatsapp}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-bold text-[#047857] underline"
+                >
+                  {store.whatsapp}
+                </a>
+              ) : (
+                "Belum diisi"
+              )}
+            </p>
           </div>
           <span className={`rounded-full px-3 py-1 text-[11px] font-bold ${badge.className}`}>
             {badge.label}
@@ -987,11 +1261,20 @@ function UmkmPartnerPanel({
         {store.status !== "approved" && (
           <p className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-800">
             Toko Anda sedang menunggu persetujuan Admin. Produk belum bisa dipajang ke pembeli
-            sampai status toko terverifikasi.
+            sampai status toko terverifikasi. Anda tetap bisa melengkapi profil toko dan nomor
+            WhatsApp di bawah.
           </p>
         )}
 
         <div className="mt-5 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setEditing((v) => !v)}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[#047857]/25 px-5 text-sm font-bold text-[#047857] hover:bg-[#ECFDF5]"
+          >
+            <Pencil className="h-4 w-4" />
+            <span>{editing ? "Tutup Form Edit" : "Edit Toko Saya"}</span>
+          </button>
           <button
             type="button"
             onClick={() => setShowProducts(true)}
@@ -999,7 +1282,7 @@ function UmkmPartnerPanel({
             className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#059669] px-5 text-sm font-bold text-white hover:bg-[#047857] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Package className="h-4 w-4" />
-            <span>Kelola Toko & Produk Saya</span>
+            <span>Kelola Produk Saya</span>
           </button>
           {linkedPlace && (
             <button
@@ -1012,6 +1295,169 @@ function UmkmPartnerPanel({
             </button>
           )}
         </div>
+
+        {editing && (
+          <form onSubmit={handleSave} className="mt-5 grid grid-cols-1 gap-4 rounded-2xl bg-[#FAFAFC] p-4 sm:grid-cols-2">
+            <div>
+              <label className="text-xs font-bold text-[#172B25]">Nama Pemilik</label>
+              <input
+                type="text"
+                required
+                value={ownerName}
+                onChange={(e) => setOwnerName(e.target.value)}
+                className="mt-1 h-11 w-full rounded-xl border border-[#172B25]/12 bg-white px-3.5 text-sm focus:border-[#059669] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-[#172B25]">Nama Usaha / Toko</label>
+              <input
+                type="text"
+                required
+                value={businessName}
+                onChange={(e) => setBusinessName(e.target.value)}
+                className="mt-1 h-11 w-full rounded-xl border border-[#172B25]/12 bg-white px-3.5 text-sm focus:border-[#059669] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-[#172B25]">Kategori Usaha</label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="mt-1 h-11 w-full rounded-xl border border-[#172B25]/12 bg-white px-3 text-sm focus:border-[#059669] focus:outline-none"
+              >
+                {categoryOptions.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-bold text-[#172B25]">Kecamatan Pangkep</label>
+              <select
+                value={region}
+                onChange={(e) => {
+                  setRegion(e.target.value);
+                  setVillage("");
+                }}
+                className="mt-1 h-11 w-full rounded-xl border border-[#172B25]/12 bg-white px-3 text-sm focus:border-[#059669] focus:outline-none"
+              >
+                {regionOptions.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-bold text-[#172B25]">Desa/Kelurahan</label>
+              <select
+                value={village}
+                onChange={(e) => setVillage(e.target.value)}
+                className="mt-1 h-11 w-full rounded-xl border border-[#172B25]/12 bg-white px-3 text-sm focus:border-[#059669] focus:outline-none"
+              >
+                <option value="">Pilih Desa/Kelurahan (opsional)</option>
+                {village && !villages.some((v) => v.name === village) && (
+                  <option value={village}>{village}</option>
+                )}
+                {villages.map((v) => (
+                  <option key={v.code} value={v.name}>
+                    {v.type} {v.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-bold text-[#172B25]">Nomor WhatsApp Toko</label>
+              <input
+                type="tel"
+                required
+                value={whatsapp}
+                onChange={(e) => setWhatsapp(e.target.value)}
+                onBlur={() => setWhatsapp(normalizeWa(whatsapp))}
+                placeholder="0812xxxxxxx"
+                className="mt-1 h-11 w-full rounded-xl border border-[#172B25]/12 bg-white px-3.5 text-sm focus:border-[#059669] focus:outline-none"
+              />
+              <p className="mt-1 text-[10px] text-[#64748B]">
+                Nomor ini tampil di halaman toko dan dipakai tombol pesan WhatsApp pembeli. Format otomatis {whatsapp ? normalizeWa(whatsapp) : "628..."}.
+              </p>
+            </div>
+            <div className="sm:col-span-2">
+              <span className="text-xs font-bold text-[#172B25]">Pembayaran Toko</span>
+              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {[
+                  { id: "qris" as const, label: "Punya QRIS", icon: QrCode },
+                  { id: "bayar_nanti" as const, label: "Belum Punya QRIS (Bayar Nanti/COD)", icon: DoorClosed },
+                ].map((opt) => {
+                  const Icon = opt.icon;
+                  const active = paymentMethod === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setPaymentMethod(opt.id)}
+                      className={`flex min-h-[46px] items-center gap-2 rounded-xl border px-3 text-xs font-bold ${
+                        active
+                          ? "border-[#059669] bg-[#ECFDF5] text-[#047857]"
+                          : "border-[#172B25]/12 bg-white text-[#64748B]"
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {paymentMethod === "qris" && (
+                <div className="mt-3">
+                  <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-4 text-xs font-bold text-[#047857]">
+                    <ImagePlus className="h-4 w-4" />
+                    <span>{qrisImageUrl ? "Ganti Foto QRIS" : "Upload Foto QRIS"}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        try {
+                          setQrisImageUrl(await compressImageFile(f));
+                          onNotify("Foto QRIS terkompresi dan siap.", "success");
+                        } catch (err) {
+                          onNotify(err instanceof Error ? err.message : "Gagal memproses foto QRIS", "error");
+                        }
+                      }}
+                    />
+                  </label>
+                  {qrisImageUrl && (
+                    <img
+                      src={qrisImageUrl}
+                      alt="QRIS toko"
+                      onError={imageFallbackHandler(PRODUCT_FALLBACK)}
+                      className="mt-2 h-36 w-36 rounded-xl object-cover"
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2 sm:col-span-2">
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#059669] px-5 text-sm font-bold text-white hover:bg-[#047857] disabled:opacity-60"
+              >
+                {saving ? "Menyimpan..." : "Simpan Perubahan Toko"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditing(false)}
+                className="inline-flex min-h-[44px] items-center rounded-full border border-[#172B25]/12 px-5 text-sm font-semibold text-[#64748B]"
+              >
+                Batal
+              </button>
+            </div>
+          </form>
+        )}
       </section>
 
       {showProducts && store.status === "approved" && (

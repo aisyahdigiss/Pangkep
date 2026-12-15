@@ -794,6 +794,7 @@ export default function App() {
                 onPreferencesUpdated={(prefs) =>
                   setUser((prev) => (prev ? { ...prev, preferences: prefs } : prev))
                 }
+                onUserUpdated={(updated) => setUser(updated)}
                 onNotify={notify}
               />
             )}

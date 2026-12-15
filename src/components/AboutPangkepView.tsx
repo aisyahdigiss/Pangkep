@@ -10,12 +10,15 @@ import {
   LoaderCircle,
   MapPin,
   Mountain,
+  Navigation,
   RefreshCw,
   Search,
   Soup,
   Sparkles,
   Store,
+  Thermometer,
   TreePalm,
+  Users,
   UtensilsCrossed,
   Waves,
   Wheat,
@@ -28,7 +31,29 @@ import {
   type WilayahVillageRaw,
 } from "../api";
 import type { AppPage, Place, UmkmProfile } from "../types";
-import { districtUmkmCount, totalUmkmCount } from "../lib/umkmCounts";
+import { districtUmkmCount, districtUmkmListings, totalUmkmCount } from "../lib/umkmCounts";
+import { fetchDistrictTemps, haversineKm, DISTRICT_COORDS, type DistrictTempMap } from "../lib/districtWeather";
+import { fallbackVillages } from "../lib/wilayah";
+import { imageFallbackHandler } from "../lib/imageCompress";
+import { DistrictPanel, type DistrictDetail } from "./DistrictPanel";
+import aboutHeroSrc from "../assets/images/about_hero_pangkep.jpg";
+import karstHeroSrc from "../assets/images/rammang_rammang_hero_1797221897340.jpg";
+import danauHijauSrc from "../assets/images/danau_hijau_1.jpg";
+import tamanBatuSrc from "../assets/images/taman_batu_1.jpg";
+import balleanginSrc from "../assets/images/balleangin_cambangcui_1.jpg";
+import bulusaraungSrc from "../assets/images/bulusaraung_1.jpg";
+import leangLonrongSrc from "../assets/images/leang_lonrong_1.jpg";
+import sungaiGalaggaraSrc from "../assets/images/sungai_galaggara_1.jpg";
+import mangroveSrc from "../assets/images/mangrove_biringkassi_1.jpg";
+import taboTaboSrc from "../assets/images/bendungan_tabotabo_1.jpg";
+import telagaBiruSrc from "../assets/images/telaga_biru_1.jpg";
+import dengengSrc from "../assets/images/dengeng_highland_1.jpg";
+import cambangSrc from "../assets/images/pulau_cambang_1.jpg";
+import panambunganSrc from "../assets/images/panambungan_1.jpg";
+import kapoposangSrc from "../assets/images/kapoposang_1.jpg";
+import marineFallbackSrc from "../assets/images/pangkep_marine_island_1797221897512.jpg";
+import bandengSrc from "../assets/images/pangkep_umkm_dange_craft_1797221896093.jpg";
+import sunsetTambakSrc from "../assets/images/pangkep_sunset_tambak_1797221990003.jpg";
 
 export interface AboutPangkepFilter {
   kind?: string;

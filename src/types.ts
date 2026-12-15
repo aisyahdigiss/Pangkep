@@ -154,12 +154,45 @@ export interface ItineraryPreset {
   placeIds: number[];
 }
 
+export type AccountRole = "pembeli" | "umkm" | "admin";
+
+export interface UmkmProfile {
+  id: number;
+  user_id: number;
+  owner_name: string;
+  business_name: string;
+  category: string;
+  region: string;
+  whatsapp: string;
+  place_id: number | null;
+  status: "pending" | "approved" | "inactive";
+  created_at: string;
+}
+
+export interface Product {
+  id: number;
+  umkm_id: number;
+  name: string;
+  price: number;
+  unit: string;
+  description: string;
+  image_url: string;
+  is_available: number;
+  created_at: string;
+}
+
+export interface UmkmStore extends UmkmProfile {
+  products: Product[];
+}
+
 export interface UserProfile {
   id: number;
   name: string;
   email: string;
-  role: "user" | "admin";
+  role: AccountRole | "user";
+  phone?: string | null;
   preferences: string[];
+  umkm?: UmkmProfile | null;
   created_at?: string;
 }
 

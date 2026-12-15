@@ -26,6 +26,14 @@ import type {
   ShipSchedule,
   ShipScheduleInput,
 } from "../types";
+import {
+  AdminBudayaSection,
+  AdminDataTools,
+  AdminDistrictsSection,
+  AdminEventsSection,
+  AdminHeroSection,
+  AdminUmkmSection,
+} from "./AdminCrudSections";
 
 interface AdminDashboardViewProps {
   categories: Category[];
@@ -61,7 +69,17 @@ export function AdminDashboardView({
   const [authLoading, setAuthLoading] = useState(false);
 
   const [tab, setTab] = useState<
-    "overview" | "places" | "events" | "contributions" | "reviews" | "users" | "schedules"
+    | "overview"
+    | "hero"
+    | "places"
+    | "budaya"
+    | "events"
+    | "umkm"
+    | "schedules"
+    | "districts"
+    | "contributions"
+    | "reviews"
+    | "users"
   >("overview");
 
   const [overview, setOverview] = useState<{
@@ -100,6 +118,13 @@ export function AdminDashboardView({
   const [formImageUrl, setFormImageUrl] = useState("");
   const [formPopular, setFormPopular] = useState(false);
   const [formLocalGem, setFormLocalGem] = useState(false);
+  const [formTips, setFormTips] = useState("");
+  const [formAccessibility, setFormAccessibility] = useState("");
+  const [formMenuText, setFormMenuText] = useState("");
+  const [formContact, setFormContact] = useState("");
+  const [formPriceRange, setFormPriceRange] = useState("");
+  const [formEstimatedCost, setFormEstimatedCost] = useState("");
+  const [placeFilter, setPlaceFilter] = useState<"all" | "destination" | "culinary" | "umkm">("all");
 
   // Event Modal State
   const [editingEvent, setEditingEvent] = useState<RegionalEvent | null>(null);
@@ -220,6 +245,12 @@ export function AdminDashboardView({
     setFormImageUrl("");
     setFormPopular(false);
     setFormLocalGem(false);
+    setFormTips("");
+    setFormAccessibility("");
+    setFormMenuText("");
+    setFormContact("");
+    setFormPriceRange("");
+    setFormEstimatedCost("");
   };
 
   const openEditModal = (p: Place) => {
@@ -239,6 +270,17 @@ export function AdminDashboardView({
     setFormImageUrl(p.image_url);
     setFormPopular(Boolean(p.is_popular));
     setFormLocalGem(Boolean(p.is_local_gem));
+    setFormTips(p.tips ?? "");
+    setFormAccessibility(p.accessibility ?? "");
+    setFormContact(p.contact_info ?? "");
+    setFormPriceRange(p.price_range ?? "");
+    setFormEstimatedCost(p.estimated_cost_idr ? String(p.estimated_cost_idr) : "");
+    try {
+      const menu = JSON.parse(p.menu_or_products_json || "[]") as string[];
+      setFormMenuText(Array.isArray(menu) ? menu.join("\n") : "");
+    } catch {
+      setFormMenuText("");
+    }
   };
 
   const handleSavePlace = async (e: React.FormEvent) => {
@@ -264,6 +306,12 @@ export function AdminDashboardView({
           isPopular: formPopular,
           isLocalGem: formLocalGem,
           isDemo: false,
+          tips: formTips || undefined,
+          accessibility: formAccessibility || undefined,
+          contactInfo: formContact || undefined,
+          priceRange: formPriceRange || undefined,
+          estimatedCostIdr: formEstimatedCost ? Number(formEstimatedCost) : undefined,
+          menuOrProducts: formMenuText.split("\n").map((x) => x.trim()).filter(Boolean),
         });
         onNotify("Tempat baru berhasil ditambahkan.", "success");
       } else if (editingPlace) {
@@ -280,6 +328,12 @@ export function AdminDashboardView({
           imageUrl: formImageUrl || undefined,
           isPopular: formPopular,
           isLocalGem: formLocalGem,
+          tips: formTips,
+          accessibility: formAccessibility,
+          contactInfo: formContact,
+          priceRange: formPriceRange,
+          estimatedCostIdr: formEstimatedCost ? Number(formEstimatedCost) : undefined,
+          menuOrProducts: formMenuText.split("\n").map((x) => x.trim()).filter(Boolean),
         });
         onNotify("Data tempat berhasil diperbarui.", "success");
       }
@@ -428,6 +482,7 @@ export function AdminDashboardView({
       }
       closeScheduleModal();
       await loadSchedules();
+      await onRefreshPublicData();
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : "Gagal menyimpan jadwal kapal.",
@@ -437,10 +492,12 @@ export function AdminDashboardView({
   };
 
   const handleDeleteSchedule = async (item: ShipSchedule) => {
+    if (!window.confirm(`Hapus jadwal kapal "${item.route_name}"? Tindakan ini tidak bisa dibatalkan.`)) return;
     try {
       await api.adminDeleteShipSchedule(item.id);
       onNotify("Jadwal kapal dihapus.", "success");
       await loadSchedules();
+      await onRefreshPublicData();
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : "Gagal menghapus jadwal kapal.",
@@ -535,7 +592,7 @@ export function AdminDashboardView({
       </div>
 
       {/* Admin Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-[#172B25]/8 pb-3">
+      <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto border-b border-[#172B25]/8 px-1 pb-3">
         {[
           { id: "overview", label: "Ringkasan & Statistik" },
           {
@@ -546,19 +603,23 @@ export function AdminDashboardView({
             id: "reviews",
             label: `Moderasi Ulasan (${overview?.stats.pendingReviews ?? 0})`,
           },
-          { id: "places", label: "Kelola Destinasi, Kuliner & UMKM" },
+          { id: "hero", label: "Hero & Banner Utama" },
+          { id: "places", label: "Wisata & Hidden Gems" },
+          { id: "budaya", label: "Budaya & Cerita Rakyat" },
           {
             id: "events",
-            label: `Kelola Event & Festival (${overview?.stats.eventsCount ?? 0})`,
+            label: `Events & Agenda (${overview?.stats.eventsCount ?? 0})`,
           },
-          { id: "schedules", label: "Kelola Jadwal Kapal" },
+          { id: "umkm", label: "Direktori UMKM & Produk" },
+          { id: "schedules", label: "Jadwal Kapal & Dermaga" },
+          { id: "districts", label: "Kecamatan / Hasil Bumi" },
           { id: "users", label: "Pengguna & Kategori" },
         ].map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setTab(t.id as typeof tab)}
-            className={`min-h-[40px] rounded-xl px-4 text-xs font-bold transition-colors ${
+            className={`min-h-[40px] shrink-0 whitespace-nowrap rounded-xl px-4 text-xs font-bold transition-colors ${
               tab === t.id
                 ? "bg-[#075B43] text-white"
                 : "bg-white text-[#64748B] hover:text-[#172B25]"
@@ -631,6 +692,10 @@ export function AdminDashboardView({
                 </div>
               </div>
             </div>
+          )}
+
+          {tab === "overview" && (
+            <AdminDataTools onRefreshPublicData={onRefreshPublicData} onNotify={onNotify} />
           )}
 
           {tab === "contributions" && (
@@ -767,7 +832,50 @@ export function AdminDashboardView({
             </div>
           )}
 
+          {tab === "hero" && (
+            <AdminHeroSection onRefreshPublicData={onRefreshPublicData} onNotify={onNotify} />
+          )}
+
+          {tab === "budaya" && (
+            <AdminBudayaSection onRefreshPublicData={onRefreshPublicData} onNotify={onNotify} />
+          )}
+
+          {tab === "umkm" && (
+            <AdminUmkmSection onRefreshPublicData={onRefreshPublicData} onNotify={onNotify} />
+          )}
+
+          {tab === "districts" && (
+            <AdminDistrictsSection onRefreshPublicData={onRefreshPublicData} onNotify={onNotify} />
+          )}
+
           {tab === "places" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+                  {[
+                    { id: "all" as const, label: "Semua" },
+                    { id: "destination" as const, label: "Wisata & Hidden Gems" },
+                    { id: "culinary" as const, label: "Kuliner" },
+                    { id: "umkm" as const, label: "UMKM (Place)" },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setPlaceFilter(f.id)}
+                      className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-full border px-3.5 text-xs font-bold ${placeFilter === f.id ? "border-[#075B43] bg-[#075B43] text-white" : "border-[#172B25]/10 bg-white text-[#64748B]"}`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={openCreateModal}
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#075B43] px-4 text-xs font-bold text-white hover:bg-[#054533]"
+                >
+                  <Plus className="h-4 w-4" /> Tambah Wisata / Tempat
+                </button>
+              </div>
             <div className="overflow-x-auto rounded-2xl border border-[#172B25]/8 bg-white">
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-[#172B25]/8 bg-[#F8FAF9] text-xs text-[#64748B]">
@@ -780,7 +888,7 @@ export function AdminDashboardView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#172B25]/6">
-                  {overview.places.map((p) => (
+                  {overview.places.filter((p) => placeFilter === "all" || p.kind === placeFilter).map((p) => (
                     <tr key={p.id} className="hover:bg-[#F8FAF9]/60">
                       <td className="px-4 py-3 font-semibold text-[#172B25]">
                         <div className="flex items-center gap-3">
@@ -814,6 +922,7 @@ export function AdminDashboardView({
                             type="button"
                             aria-label={`Hapus ${p.name}`}
                             onClick={async () => {
+                              if (!window.confirm(`Hapus tempat "${p.name}"? Tindakan ini tidak bisa dibatalkan.`)) return;
                               await api.adminDeletePlace(p.id);
                               onNotify(`${p.name} dihapus.`, "success");
                               await Promise.all([loadOverview(), onRefreshPublicData()]);
@@ -829,97 +938,10 @@ export function AdminDashboardView({
                 </tbody>
               </table>
             </div>
+            </div>
           )}
           {tab === "events" && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="flex items-center gap-2 text-base font-bold text-[#172B25]">
-                    <Calendar className="h-4 w-4 text-[#075B43]" />
-                    <span>Agenda Event &amp; Festival Pangkep</span>
-                  </h2>
-                  <p className="text-xs text-[#64748B]">
-                    Kelola jadwal budaya, festival bahari, dan bazar UMKM yang tampil di halaman Budaya &amp; Event.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={openCreateEventModal}
-                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#075B43] px-4 text-xs font-bold text-white hover:bg-[#054533]"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>Tambah Event Baru</span>
-                </button>
-              </div>
-
-              <div className="overflow-x-auto rounded-2xl border border-[#172B25]/8 bg-white">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-[#172B25]/8 bg-[#F5F5F0] text-xs text-[#64748B]">
-                    <tr>
-                      <th className="px-4 py-3 font-semibold">Nama Event</th>
-                      <th className="px-4 py-3 font-semibold">Kategori &amp; Jadwal</th>
-                      <th className="px-4 py-3 font-semibold">Lokasi</th>
-                      <th className="px-4 py-3 font-semibold">Status Info</th>
-                      <th className="px-4 py-3 text-right font-semibold">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#172B25]/6">
-                    {overview.events.map((ev) => (
-                      <tr key={ev.id} className="hover:bg-[#F5F5F0]/60">
-                        <td className="px-4 py-3 font-semibold text-[#172B25]">
-                          <div className="flex items-center gap-3">
-                            <img
-                              src={ev.image_url}
-                              alt={ev.title}
-                              referrerPolicy="no-referrer"
-                              className="h-10 w-14 rounded-lg object-cover"
-                            />
-                            <span>{ev.title}</span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-xs text-[#64748B]">
-                          {ev.category} · {ev.event_date}
-                        </td>
-                        <td className="px-4 py-3 text-xs text-[#64748B]">
-                          {ev.location} (Kec. {ev.region})
-                        </td>
-                        <td className="px-4 py-3 text-xs font-semibold">
-                          {ev.is_demo === 1 ? (
-                            <span className="text-amber-800">Jadwal Estimasi</span>
-                          ) : (
-                            <span className="text-[#075B43]">Terverifikasi</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              aria-label={`Edit ${ev.title}`}
-                              onClick={() => openEditEventModal(ev)}
-                              className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#172B25]/12 text-[#172B25] hover:bg-[#EAF4EF]"
-                            >
-                              <Edit3 className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Hapus ${ev.title}`}
-                              onClick={async () => {
-                                await api.adminDeleteEvent(ev.id);
-                                onNotify(`${ev.title} dihapus.`, "success");
-                                await Promise.all([loadOverview(), onRefreshPublicData()]);
-                              }}
-                              className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 text-red-700 hover:bg-red-50"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <AdminEventsSection events={overview.events} onRefreshPublicData={onRefreshPublicData} onNotify={onNotify} />
           )}
           {tab === "schedules" && (
             <div className="space-y-4">

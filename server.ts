@@ -2684,6 +2684,7 @@ ${storiesText}`,
     "site_about_hero_image",
     "site_home_title",
     "site_home_subtitle",
+    "site_default_whatsapp",
   ]);
 
   function cleanSettingValue(key: string, value: unknown): string {
@@ -2704,6 +2705,14 @@ ${storiesText}`,
       } catch {
         return "[]";
       }
+    }
+    if (key === "site_default_whatsapp") {
+      const digits = raw.replace(/[^\d]/g, "");
+      if (!digits) return "";
+      if (digits.startsWith("62")) return digits.slice(0, 20);
+      if (digits.startsWith("0")) return ("62" + digits.slice(1)).slice(0, 20);
+      if (digits.startsWith("8")) return ("62" + digits).slice(0, 20);
+      return digits.slice(0, 20);
     }
     return raw.slice(0, 4000);
   }
@@ -3074,7 +3083,7 @@ ${storiesText}`,
         return;
       }
       const db = getDb();
-      await db.execute("DELETE FROM app_settings WHERE key LIKE 'site_%'");
+      await db.execute("DELETE FROM app_settings WHERE key LIKE 'site_%' AND key <> 'site_default_whatsapp'");
       res.json({ message: "Pengaturan hero & data kecamatan dikembalikan ke bawaan. Data wisata, budaya, event, UMKM, dan jadwal kapal tetap tersimpan." });
     } catch (err) {
       logServerError("Admin reset error:", err);

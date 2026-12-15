@@ -53,12 +53,12 @@ export function DaengUdaMascot({ onNavigate }: DaengUdaMascotProps) {
     const sync = () => {
       const mineId = getMySessionId();
       const mine = mineId ? readSessions().find((s) => s.id === mineId) : undefined;
-      setUnreadAdmin(chatOpen ? 0 : countUnreadAdmin(mine));
+      setUnreadAdmin(countUnreadAdmin(mine));
     };
     sync();
     const stop = subscribeSessions(sync);
     return stop;
-  }, [chatOpen]);
+  }, []);
 
   const handleToggle = () => {
     setChatOpen(true);

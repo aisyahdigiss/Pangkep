@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Calendar,
   Download,
+  MessageCircle,
   Edit3,
   LoaderCircle,
   MapPin,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { api } from "../api";
 import { compressImageFile, imageFallbackHandler } from "../lib/imageCompress";
+import { isValidWaNumber, normalizeWaNumber } from "../lib/waNumber";
 import { DEFAULT_HOME_SLIDES } from "../lib/siteSettings";
 import { DISTRICT_COORDS } from "../lib/districtWeather";
 import { fallbackVillages, DISTRICT_NAME_TO_CODE } from "../lib/wilayah";
@@ -1285,6 +1287,92 @@ export function AdminDistrictsSection({
 // ---------------------------------------------------------------------------
 // 6. Backup & Reset
 // ---------------------------------------------------------------------------
+
+function AdminDefaultWhatsappField({
+  onRefreshPublicData,
+  onNotify,
+}: {
+  onRefreshPublicData: () => Promise<void>;
+  onNotify: (msg: string, type?: "success" | "error") => void;
+}) {
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getAdminSiteSettings()
+      .then((res) => {
+        if (active) setValue(res.settings["site_default_whatsapp"] || "");
+      })
+      .catch(() => {
+        // Nilai tetap bisa diisi manual; bootstrap publik tetap jadi sumber awal.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSave = async () => {
+    const normalized = normalizeWaNumber(value);
+    if (normalized && !isValidWaNumber(normalized)) {
+      onNotify("Nomor WhatsApp Default / Demo tidak valid. Gunakan format 08xxx atau 628xxx.", "error");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.adminSaveSiteSettings({ site_default_whatsapp: normalized });
+      onNotify(
+        normalized
+          ? "Nomor WhatsApp Default / Demo tersimpan. Produk tanpa nomor penjual kini diarahkan ke nomor ini."
+          : "Nomor WhatsApp Default / Demo dikosongkan.",
+        "success"
+      );
+      await onRefreshPublicData();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Gagal menyimpan nomor WhatsApp default.", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="block rounded-2xl border border-[#172B25]/8 bg-white p-5">
+      <span className="flex items-center gap-2 text-sm font-bold text-[#172B25]">
+        <MessageCircle className="h-4 w-4 text-[#075B43]" /> Nomor WhatsApp Default / Demo
+      </span>
+      <span className="mt-1 block text-xs leading-relaxed text-[#64748B]">
+        Nomor ini dipakai otomatis saat pembeli menekan Kirim Pesanan ke WhatsApp Penjual
+        tetapi produk tersebut belum memiliki nomor WhatsApp asli (data bawaan/seed).
+        Isi dengan nomor WhatsApp pribadi Admin, format 628xxxxxxxxxx (08 juga diterima,
+        spasi dan strip dihapus otomatis). Hapus isinya lalu Simpan untuk menonaktifkan.
+      </span>
+      <input
+        type="tel"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={() => setValue(normalizeWaNumber(value))}
+        placeholder="628xxxxxxxxxx"
+        className={inputCls}
+      />
+      {value.trim() && (
+        <span className="mt-1 block text-[11px] text-[#64748B]">
+          Tersimpan sebagai {normalizeWaNumber(value) || "-"} · tujuan wa.me/{normalizeWaNumber(value) || "..."}
+        </span>
+      )}
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => void handleSave()}
+        className="mt-3 inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#064E3B] px-4 text-xs font-bold text-white hover:bg-[#047857] disabled:opacity-60"
+      >
+        {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <MessageCircle className="h-4 w-4" />}
+        Simpan Nomor Default
+      </button>
+    </div>
+  );
+}
+
 export function AdminDataTools({
   onRefreshPublicData,
   onNotify,
@@ -1292,7 +1380,7 @@ export function AdminDataTools({
   onRefreshPublicData: () => Promise<void>;
   onNotify: (msg: string, type?: "success" | "error") => void;
 }) {
-  const [busy, setBusy] = useState<"export" | "reset" | null>(null);
+  const [busy, setBusy] = useState<"export" | "reset" | "wa" | null>(null);
   const [resetText, setResetText] = useState("");
 
   const handleExport = async () => {
@@ -1336,8 +1424,10 @@ export function AdminDataTools({
   };
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      <div className="rounded-2xl border border-[#172B25]/8 bg-white p-5">
+    <div className="space-y-4">
+      <AdminDefaultWhatsappField onRefreshPublicData={onRefreshPublicData} onNotify={onNotify} />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="rounded-2xl border border-[#172B25]/8 bg-white p-5">
         <h3 className="flex items-center gap-2 text-sm font-bold text-[#172B25]"><Download className="h-4 w-4 text-[#075B43]" /> Export / Backup Data JSON</h3>
         <p className="mt-1 text-xs leading-relaxed text-[#64748B]">
           Unduh seluruh data (wisata, budaya, event, UMKM, produk, jadwal kapal, kategori, dan pengaturan) sebagai file JSON agar aman dipindahkan kapan saja.
@@ -1366,16 +1456,17 @@ export function AdminDataTools({
             placeholder="Ketik RESET"
             className="h-11 min-w-[160px] flex-1 rounded-xl border border-red-200 bg-white px-3.5 text-sm"
           />
-          <button
-            type="button"
-            disabled={busy === "reset"}
-            onClick={() => void handleReset()}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-red-600 px-4 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-60"
-          >
-            {busy === "reset" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
-            Reset Data Awal
-          </button>
+        <button
+          type="button"
+          disabled={busy === "reset"}
+          onClick={() => void handleReset()}
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-red-600 px-4 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-60"
+        >
+          {busy === "reset" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+          Reset Data Awal
+        </button>
         </div>
+      </div>
       </div>
     </div>
   );

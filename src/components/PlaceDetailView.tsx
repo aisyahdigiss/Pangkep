@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { api } from "../api";
 import { compressImageFile, imageFallbackHandler } from "../lib/imageCompress";
+import { isValidWaNumber, normalizeWaNumber, resolveOrderWaTarget } from "../lib/waNumber";
 import type { Place, Review, UmkmStore, UserProfile } from "../types";
 import {
   getGoogleMapsNavigateUrl,
@@ -53,14 +54,6 @@ type BuyerOrderRecord = {
 
 const ORDERS_STORAGE_KEY = "explorepangkep.orders.v1";
 
-function normalizeWaNumber(value: string): string {
-  const digits = value.replace(/[^\d]/g, "");
-  if (!digits) return "";
-  if (digits.startsWith("62")) return digits;
-  if (digits.startsWith("0")) return `62${digits.slice(1)}`;
-  if (digits.startsWith("8")) return `62${digits}`;
-  return digits;
-}
 
 function generateOrderCode(): string {
   return `PKP-${String(Math.floor(1000 + Math.random() * 9000))}`;
@@ -87,6 +80,7 @@ interface PlaceDetailViewProps {
   onAddToItinerary: (place: Place) => void;
   onRequireAuth: () => void;
   onNotify: (msg: string, type?: "success" | "error") => void;
+  defaultWhatsapp?: string;
 }
 
 function parseList(raw: string | undefined): string[] {
@@ -131,6 +125,7 @@ export function PlaceDetailView({
   onAddToItinerary,
   onRequireAuth,
   onNotify,
+  defaultWhatsapp,
 }: PlaceDetailViewProps) {
   const [place, setPlace] = useState<Place | null>(null);
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -394,9 +389,12 @@ export function PlaceDetailView({
 
   const openWaTarget = () => {
     if (!store) return;
-    const target = normalizeWaNumber(store.whatsapp);
-    if (!/^\d{10,}$/.test(target)) {
-      onNotify("Nomor WhatsApp toko tidak valid. Hubungi penjual langsung.", "error");
+    const target = resolveOrderWaTarget(store.whatsapp, defaultWhatsapp);
+    if (!/^62\d{8,}$/.test(target)) {
+      onNotify(
+        "Nomor WhatsApp penjual belum terdaftar dan nomor demo admin belum diatur. Hubungi penjual langsung.",
+        "error"
+      );
       return;
     }
     window.open(
@@ -419,7 +417,7 @@ export function PlaceDetailView({
       return;
     }
     const waPembeli = normalizeWaNumber(buyerWa);
-    if (!/^62\d{8,}$/.test(waPembeli)) {
+    if (!isValidWaNumber(waPembeli)) {
       onNotify("Nomor WhatsApp pembeli tidak valid (format 08xxx / 628xxx).", "error");
       return;
     }

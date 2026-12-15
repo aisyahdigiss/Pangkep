@@ -738,6 +738,7 @@ export default function App() {
                 onAddToItinerary={handleAddToItinerary}
                 onRequireAuth={() => navigate("auth")}
                 onNotify={notify}
+                defaultWhatsapp={siteSettings.defaultWhatsapp}
               />
             )}
 

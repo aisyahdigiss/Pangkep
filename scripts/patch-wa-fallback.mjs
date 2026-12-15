@@ -58,35 +58,43 @@ const BT = String.fromCharCode(96);
 {
   const path = "src/types.ts";
   let s = readFileSync(path, "utf8");
-  const crlf = s.includes("\r\n");
-  if (crlf) s = s.replace(/\r\n/g, "\n");
-  const old = "  homeSubtitle?: string;\n}";
-  if (!s.includes(old)) throw new Error("NOT FOUND types SiteSettings");
-  s = s.replace(old, "  homeSubtitle?: string;\n  defaultWhatsapp?: string;\n}");
-  writeFileSync(path, crlf ? s.replace(/\n/g, "\r\n") : s);
-  console.log("patched src/types.ts");
+  if (!s.includes("defaultWhatsapp")) {
+    const crlf = s.includes("\r\n");
+    if (crlf) s = s.replace(/\r\n/g, "\n");
+    const old = "  homeSubtitle?: string;\n}";
+    if (!s.includes(old)) throw new Error("NOT FOUND types SiteSettings");
+    s = s.replace(old, "  homeSubtitle?: string;\n  defaultWhatsapp?: string;\n}");
+    writeFileSync(path, crlf ? s.replace(/\n/g, "\r\n") : s);
+  }
+  console.log("patched src/types.ts (done)");
 }
 
 // ---------- src/lib/siteSettings.ts ----------
 {
   const path = "src/lib/siteSettings.ts";
   let s = readFileSync(path, "utf8");
-  const old = '  if (raw["site_home_subtitle"]) out.homeSubtitle = raw["site_home_subtitle"];';
-  if (!s.includes(old)) throw new Error("NOT FOUND siteSettings parse");
-  s = s.replace(old, old + '\n  if (raw["site_default_whatsapp"]) out.defaultWhatsapp = raw["site_default_whatsapp"];');
-  writeFileSync(path, s);
-  console.log("patched src/lib/siteSettings.ts");
+  if (!s.includes("site_default_whatsapp")) {
+    const old = '  if (raw["site_home_subtitle"]) out.homeSubtitle = raw["site_home_subtitle"];';
+    if (!s.includes(old)) throw new Error("NOT FOUND siteSettings parse");
+    s = s.replace(old, old + '\n  if (raw["site_default_whatsapp"]) out.defaultWhatsapp = raw["site_default_whatsapp"];');
+    writeFileSync(path, s);
+  }
+  console.log("patched src/lib/siteSettings.ts (done)");
 }
 
 // ---------- src/App.tsx ----------
 {
   const path = "src/App.tsx";
   let s = readFileSync(path, "utf8");
-  const old = 'onRequireAuth={() => navigate("auth")}\n                onNotify={notify}\n              />\n            )}\n\n            {page === "assistant"';
-  if (!s.includes(old)) throw new Error("NOT FOUND App PlaceDetailView render");
-  s = s.replace(old, 'onRequireAuth={() => navigate("auth")}\n                onNotify={notify}\n                defaultWhatsapp={siteSettings.defaultWhatsapp}\n              />\n            )}\n\n            {page === "assistant"');
-  writeFileSync(path, s);
-  console.log("patched src/App.tsx");
+  if (!s.includes("defaultWhatsapp={siteSettings.defaultWhatsapp}")) {
+    const crlf = s.includes("\r\n");
+    if (crlf) s = s.replace(/\r\n/g, "\n");
+    const old = 'onRequireAuth={() => navigate("auth")}\n                onNotify={notify}\n              />\n            )}\n\n            {page === "assistant"';
+    if (!s.includes(old)) throw new Error("NOT FOUND App PlaceDetailView render");
+    s = s.replace(old, 'onRequireAuth={() => navigate("auth")}\n                onNotify={notify}\n                defaultWhatsapp={siteSettings.defaultWhatsapp}\n              />\n            )}\n\n            {page === "assistant"');
+    writeFileSync(path, crlf ? s.replace(/\n/g, "\r\n") : s);
+  }
+  console.log("patched src/App.tsx (done)");
 }
 
 // ---------- src/components/PlaceDetailView.tsx ----------

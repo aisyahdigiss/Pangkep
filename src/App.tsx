@@ -524,12 +524,15 @@ export default function App() {
               className="flex shrink-0 items-center gap-2.5 text-left focus:outline-none"
               aria-label="ExplorePangkep"
             >
-              <span className="pk-logo-mark relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl">
-                <svg viewBox="0 0 24 24" className="h-5 w-5 text-white" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M3 19 9 8l4 7 2.5-4L21 19H3Z" fill="currentColor" fillOpacity="0.24" />
-                  <path d="M3 19 9 8l4 7 2.5-4L21 19H3Z" />
-                  <path d="M15.5 5.5c1.6.5 2.6 1.7 2.9 3.4" />
-                </svg>
+              <span className="pk-logo-mark relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-2xl">
+                <img
+                  src="/logo.png"
+                  alt=""
+                  width={44}
+                  height={44}
+                  className="h-full w-full object-contain"
+                  aria-hidden="true"
+                />
               </span>
               <span className="pk-heading text-[19px] leading-none font-extrabold tracking-tight sm:text-xl">
                 Explore<span className="pk-brand-accent">Pangkep</span>
@@ -829,12 +832,26 @@ export default function App() {
       <footer className="pk-footer relative mt-16">
         <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-10 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
           <div>
-            <p className="pk-heading text-base font-extrabold tracking-tight">
-              Explore<span className="pk-brand-accent">Pangkep</span>
-            </p>
-            <p className="pk-muted mt-1 max-w-md text-xs leading-relaxed">
-              Discover Pangkep, Plan Your Journey · Platform Pariwisata &amp; UMKM Kabupaten Pangkajene dan Kepulauan.
-            </p>
+            <div className="flex items-center gap-3">
+              <span className="pk-logo-mark flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl">
+                <img
+                  src="/logo.png"
+                  alt="Logo ExplorePangkep"
+                  width={56}
+                  height={56}
+                  loading="lazy"
+                  className="h-full w-full object-contain"
+                />
+              </span>
+              <div>
+                <p className="pk-heading text-base font-extrabold tracking-tight">
+                  Explore<span className="pk-brand-accent">Pangkep</span>
+                </p>
+                <p className="pk-muted mt-1 max-w-md text-xs leading-relaxed">
+                  Discover Pangkep, Plan Your Journey · Platform Pariwisata &amp; UMKM Kabupaten Pangkajene dan Kepulauan.
+                </p>
+              </div>
+            </div>
 
             <div className="mt-4 flex items-center gap-2">
               {[

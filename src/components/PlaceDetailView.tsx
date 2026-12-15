@@ -1142,6 +1142,17 @@ export function PlaceDetailView({
                         })}
                       </div>
 
+                      {!store.qris_image_url?.trim() && (
+                        <div className="rounded-2xl border-2 border-dashed border-[#94A3B8]/60 bg-[#F8FAF9] p-4 text-center">
+                          <div className="mx-auto flex h-28 w-28 items-center justify-center rounded-2xl border-2 border-dashed border-[#94A3B8]/70 bg-white">
+                            <QrCode className="h-12 w-12 text-[#94A3B8]" aria-hidden="true" />
+                          </div>
+                          <p className="mt-3 text-sm font-extrabold text-[#172B25]">QRIS belum tersedia di toko ini</p>
+                          <p className="mx-auto mt-1 max-w-[320px] text-xs leading-relaxed text-[#64748B]">Toko ini belum punya QRIS merchant asli. Silakan pakai Bayar Nanti / Bayar di Tempat (COD). Pembayaran dilakukan saat pesanan diterima atau diambil.</p>
+                          <p className="mt-2 text-sm font-extrabold text-[#172B25] tabular-nums">Total Bayar: Rp{orderTotal.toLocaleString("id-ID")}</p>
+                          <span className="mt-2 inline-block rounded-full bg-white px-3 py-1 font-mono text-xs font-extrabold text-[#047857]">#{orderCode}</span>
+                        </div>
+                      )}
                       {paymentMethod === "bayar_nanti" ? (
                         <p className="rounded-xl bg-[#F8FAF9] px-4 py-3 text-xs leading-relaxed text-[#64748B]">
                           Tanpa perlu upload bukti bayar. Pembayaran dilakukan langsung saat

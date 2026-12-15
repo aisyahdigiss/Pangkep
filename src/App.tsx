@@ -827,6 +827,7 @@ export default function App() {
                   categories={categories}
                   onRefreshPublicData={loadPublicData}
                   onNotify={notify}
+                  onLogout={handleLogout}
                 />
               ) : (
                 <section className="mx-auto max-w-lg rounded-3xl border border-[#172B25]/8 bg-white p-8 text-center shadow-sm">

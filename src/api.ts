@@ -232,6 +232,7 @@ export const api = {
     apiFetch<{ message: string }>(`/api/admin/umkm/${id}`, {
       method: "PATCH",
       body: JSON.stringify({ status }),
+      useAdminToken: true,
     }),
 
   getAdminUsers: () =>
@@ -246,7 +247,17 @@ export const api = {
         umkm_status: string | null;
         created_at: string;
       }>;
-    }>("/api/admin/users"),
+    }>("/api/admin/users", { useAdminToken: true }),
+
+  adminCreateAdmin: (payload: { name: string; email: string; password: string; phone?: string }) =>
+    apiFetch<{
+      message: string;
+      admin: { id: number; name: string; email: string; role: string; phone: string | null };
+    }>("/api/admin/admins", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      useAdminToken: true,
+    }),
 
   getMe: () => apiFetch<{ user: UserProfile }>("/api/auth/me"),
 

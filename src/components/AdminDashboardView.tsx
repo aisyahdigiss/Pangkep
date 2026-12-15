@@ -7,11 +7,13 @@ import {
   Eye,
   LoaderCircle,
   Lock,
+  LogOut,
   Plus,
   Ship,
   Shield,
   Star,
   Trash2,
+  UserPlus,
   Users,
   X,
 } from "lucide-react";
@@ -43,6 +45,7 @@ interface AdminDashboardViewProps {
   categories: Category[];
   onRefreshPublicData: () => Promise<void>;
   onNotify: (msg: string, type?: "success" | "error") => void;
+  onLogout?: () => void;
 }
 
 const SHIP_CATEGORY_LABELS: Record<string, string> = {
@@ -64,6 +67,7 @@ export function AdminDashboardView({
   categories,
   onRefreshPublicData,
   onNotify,
+  onLogout,
 }: AdminDashboardViewProps) {
   const [hasToken, setHasToken] = useState<boolean>(
     Boolean(getAdminToken()) || user?.role === "admin"
@@ -87,9 +91,17 @@ export function AdminDashboardView({
     | "contributions"
     | "reviews"
     | "users"
+    | "admins"
     | "livechat"
   >("overview");
   const [liveChatPending, setLiveChatPending] = useState(0);
+
+  // Form tambah akun admin
+  const [adminName, setAdminName] = useState("");
+  const [adminEmail, setAdminEmail] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
+  const [adminPhone, setAdminPhone] = useState("");
+  const [adminSubmitting, setAdminSubmitting] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -620,6 +632,18 @@ export function AdminDashboardView({
           >
             Kunci Panel
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAdminToken(null);
+              setHasToken(false);
+              onLogout?.();
+            }}
+            className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-red-200 bg-white px-4 text-xs font-bold text-red-700 hover:bg-red-50"
+          >
+            <LogOut className="h-4 w-4" />
+            <span>Keluar</span>
+          </button>
         </div>
       </div>
 
@@ -646,6 +670,7 @@ export function AdminDashboardView({
           { id: "schedules", label: "Jadwal Kapal & Dermaga" },
           { id: "districts", label: "Kecamatan / Hasil Bumi" },
           { id: "users", label: "Pengguna & Kategori" },
+          { id: "admins", label: "Kelola Admin" },
           {
             id: "livechat",
             label: `Live Chat & Rekap${liveChatPending > 0 ? ` (${liveChatPending})` : ""}`,
@@ -1091,6 +1116,147 @@ export function AdminDashboardView({
                   </table>
                 </div>
               )}
+            </div>
+          )}
+
+          {tab === "admins" && (
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              <div className="rounded-2xl border border-[#172B25]/8 bg-white p-5">
+                <h2 className="flex items-center gap-2 text-base font-bold text-[#172B25]">
+                  <Shield className="h-4 w-4 text-[#047857]" />
+                  <span>Daftar Admin ({overview.users.filter((u) => u.role === "admin").length})</span>
+                </h2>
+                <p className="mt-1 text-xs text-[#64748B]">
+                  Akun dengan peran admin dapat membuka Dashboard Admin dan memverifikasi pendaftar UMKM.
+                </p>
+                <div className="mt-4 divide-y divide-[#172B25]/6 text-sm">
+                  {overview.users.filter((u) => u.role === "admin").length === 0 ? (
+                    <p className="py-4 text-xs text-[#64748B]">Belum ada akun admin.</p>
+                  ) : (
+                    overview.users
+                      .filter((u) => u.role === "admin")
+                      .map((u) => (
+                        <div key={u.id} className="flex items-center justify-between gap-3 py-2.5">
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-[#172B25]">
+                              {u.name}
+                              {user?.id === u.id && (
+                                <span className="ml-2 rounded-full bg-[#D1FAE5] px-2 py-0.5 text-[10px] font-bold text-[#047857]">
+                                  Anda
+                                </span>
+                              )}
+                            </p>
+                            <p className="truncate text-xs text-[#64748B]">{u.email}</p>
+                          </div>
+                          <span className="shrink-0 text-xs text-[#64748B]">{u.created_at}</span>
+                        </div>
+                      ))
+                  )}
+                </div>
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (adminSubmitting) return;
+                  setAdminSubmitting(true);
+                  try {
+                    const res = await api.adminCreateAdmin({
+                      name: adminName,
+                      email: adminEmail,
+                      password: adminPassword,
+                      phone: adminPhone.trim() || undefined,
+                    });
+                    setAdminName("");
+                    setAdminEmail("");
+                    setAdminPassword("");
+                    setAdminPhone("");
+                    onNotify(res.message, "success");
+                    await loadOverview();
+                  } catch (err) {
+                    onNotify(
+                      err instanceof Error ? err.message : "Gagal menambahkan akun admin.",
+                      "error"
+                    );
+                  } finally {
+                    setAdminSubmitting(false);
+                  }
+                }}
+                className="space-y-4 rounded-2xl border border-[#172B25]/8 bg-white p-5"
+              >
+                <h2 className="flex items-center gap-2 text-base font-bold text-[#172B25]">
+                  <UserPlus className="h-4 w-4 text-[#047857]" />
+                  <span>Tambah Admin Baru</span>
+                </h2>
+                <p className="text-xs text-[#64748B]">
+                  Admin baru bisa langsung masuk lewat halaman Profil memakai email dan kata sandi ini.
+                </p>
+                <div>
+                  <label htmlFor="admin-new-name" className="text-xs font-bold text-[#172B25]">
+                    Nama Lengkap
+                  </label>
+                  <input
+                    id="admin-new-name"
+                    type="text"
+                    required
+                    minLength={2}
+                    value={adminName}
+                    onChange={(e) => setAdminName(e.target.value)}
+                    placeholder="Mis. Admin Dinas Pariwisata"
+                    className="mt-1 h-11 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="admin-new-email" className="text-xs font-bold text-[#172B25]">
+                    Email Admin
+                  </label>
+                  <input
+                    id="admin-new-email"
+                    type="email"
+                    required
+                    value={adminEmail}
+                    onChange={(e) => setAdminEmail(e.target.value)}
+                    placeholder="admin2@explorepangkep.id"
+                    className="mt-1 h-11 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="admin-new-password" className="text-xs font-bold text-[#172B25]">
+                    Kata Sandi (minimal 8 karakter)
+                  </label>
+                  <input
+                    id="admin-new-password"
+                    type="password"
+                    required
+                    minLength={8}
+                    value={adminPassword}
+                    onChange={(e) => setAdminPassword(e.target.value)}
+                    placeholder="Minimal 8 karakter"
+                    className="mt-1 h-11 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="admin-new-phone" className="text-xs font-bold text-[#172B25]">
+                    Nomor WhatsApp (opsional)
+                  </label>
+                  <input
+                    id="admin-new-phone"
+                    type="tel"
+                    value={adminPhone}
+                    onChange={(e) => setAdminPhone(e.target.value)}
+                    placeholder="08xxxxxxxxxx"
+                    className="mt-1 h-11 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3.5 text-sm"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={adminSubmitting}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#064E3B] px-5 text-xs font-bold text-white hover:bg-[#047857] disabled:opacity-60"
+                >
+                  <UserPlus className="h-4 w-4" />
+                  <span>{adminSubmitting ? "Menyimpan..." : "Simpan Admin Baru"}</span>
+                </button>
+              </form>
             </div>
           )}
 

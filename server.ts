@@ -1310,7 +1310,7 @@ export async function createApp() {
       const db = getDb();
       const normalizedEmail = email.trim().toLowerCase();
       const found = await db.execute({
-        sql: "SELECT id, name, email, password_hash, role, preferences_json FROM users WHERE email = ?",
+        sql: "SELECT id, name, email, password_hash, role, phone, preferences_json FROM users WHERE email = ?",
         args: [normalizedEmail],
       });
       const row = found.rows[0];
@@ -2776,6 +2776,62 @@ ${storiesText}`;
     } catch (err) {
       logServerError("Admin users error:", err);
       res.status(500).json({ error: "Gagal memuat daftar pengguna." });
+    }
+  });
+
+  // Tambah akun admin baru (khusus admin yang sudah masuk)
+  app.post("/api/admin/admins", requireAdmin, async (req, res) => {
+    try {
+      const b = req.body ?? {};
+      const name = typeof b.name === "string" ? b.name.trim() : "";
+      const email = typeof b.email === "string" ? b.email.trim().toLowerCase() : "";
+      const password = typeof b.password === "string" ? b.password : "";
+      const phone = b.phone ? normalizeWhatsapp(b.phone) : "";
+
+      if (name.length < 2) {
+        res.status(400).json({ error: "Nama admin minimal 2 karakter." });
+        return;
+      }
+      if (!email || !email.includes("@") || email.length > 120) {
+        res.status(400).json({ error: "Format email admin tidak valid." });
+        return;
+      }
+      if (password.length < 8) {
+        res.status(400).json({ error: "Kata sandi admin minimal 8 karakter." });
+        return;
+      }
+      if (phone && !isValidWhatsapp(phone)) {
+        res.status(400).json({ error: "Nomor WhatsApp admin tidak valid (10-15 digit, format 08xxx/628xxx)." });
+        return;
+      }
+
+      const db = getDb();
+      const existing = await db.execute({
+        sql: "SELECT id FROM users WHERE email = ?",
+        args: [email],
+      });
+      if (existing.rows.length > 0) {
+        res.status(409).json({ error: "Email sudah terdaftar. Gunakan email lain." });
+        return;
+      }
+
+      const inserted = await db.execute({
+        sql: "INSERT INTO users (name, email, password_hash, role, phone, preferences_json) VALUES (?, ?, ?, 'admin', ?, ?)",
+        args: [name.slice(0, 80), email, hashPassword(password), phone || null, JSON.stringify(["alam", "kuliner"])],
+      });
+      res.status(201).json({
+        message: `Akun admin ${email} berhasil ditambahkan.`,
+        admin: {
+          id: Number(inserted.lastInsertRowid),
+          name: name.slice(0, 80),
+          email,
+          role: "admin",
+          phone: phone || null,
+        },
+      });
+    } catch (err) {
+      logServerError("Admin create admin error:", err);
+      res.status(500).json({ error: "Gagal menambahkan akun admin." });
     }
   });
 

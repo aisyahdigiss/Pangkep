@@ -59,6 +59,7 @@ export interface Place {
   is_demo: number;
   status: string;
   view_count: number;
+  like_count: number;
   avg_rating: number;
   review_count: number;
 }

@@ -352,6 +352,14 @@ export default function App() {
   );
 
   const handleToggleFavorite = async (placeId: number) => {
+    const wasFavorite = favoriteIds.includes(placeId);
+    setPlaces((prev) =>
+      prev.map((p) =>
+        p.id === placeId
+          ? { ...p, like_count: Math.max((p.like_count ?? 0) + (wasFavorite ? -1 : 1), 0) }
+          : p
+      )
+    );
     if (!user) {
       setFavoriteIds((prev) => {
         const exists = prev.includes(placeId);
@@ -370,6 +378,9 @@ export default function App() {
     try {
       const res = await api.toggleFavorite(placeId);
       setFavoriteIds(res.favoriteIds);
+      setPlaces((prev) =>
+        prev.map((p) => (p.id === placeId ? { ...p, like_count: res.likeCount } : p))
+      );
       notify(
         res.saved ? "Tempat disimpan ke favorit Anda." : "Tempat dihapus dari favorit.",
         "success"

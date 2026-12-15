@@ -54,6 +54,28 @@ function parseList(raw: string | undefined): string[] {
   }
 }
 
+const VISITOR_TIPS_BRING = [
+  "Sandal gunung / sepatu anti-selip",
+  "Uang tunai pecahan kecil (banyak lokasi belum ada QRIS)",
+  "Pakaian ganti & dry bag",
+  "Sunblock",
+  "Air minum",
+  "Power bank",
+  "Senter kecil",
+];
+
+const VISITOR_TIPS_AVOID = [
+  "Memanjat tebing karst tajam tanpa pemandu/pengaman",
+  "Menyentuh/mencoret lukisan goa purba",
+  "Berenang jauh tanpa pelampung",
+  "Pulang terlalu gelap tanpa penerangan",
+  "Meninggalkan sampah plastik",
+];
+
+function formatLikeCountId(n: number): string {
+  return n.toLocaleString("id-ID");
+}
+
 export function PlaceDetailView({
   placeId,
   user,
@@ -376,15 +398,16 @@ export function PlaceDetailView({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              aria-label={isFavorite ? "Hapus dari favorit" : "Simpan ke favorit"}
+              aria-label={`${isFavorite ? "Hapus dari favorit" : "Simpan ke favorit"}, ${place.like_count ?? 0} kali disukai`}
               onClick={() => onToggleFavorite(place.id)}
-              className="flex h-11 w-11 items-center justify-center rounded-full bg-white/90 text-[#172B25] shadow-md backdrop-blur-md transition-transform hover:scale-105"
+              className="flex h-11 items-center justify-center gap-1.5 rounded-full bg-white/90 pr-3 pl-2.5 text-[#172B25] shadow-md backdrop-blur-md transition-transform hover:scale-105"
             >
               <Heart
-                className={`h-5 w-5 ${
-                  isFavorite ? "fill-[#047857] text-[#047857]" : "text-[#172B25]"
-                }`}
+                className={`h-5 w-5 ${isFavorite ? "fill-rose-500 text-rose-500" : "text-[#172B25]"}`}
               />
+              <span className="text-xs font-extrabold tabular-nums">
+                {formatLikeCountId(place.like_count ?? 0)}
+              </span>
             </button>
             <button
               type="button"
@@ -824,6 +847,51 @@ export function PlaceDetailView({
                       </p>
                     )}
                   </div>
+
+                  {place.kind === "destination" && (
+                    <section
+                      aria-labelledby="visitor-tips-heading"
+                      className="overflow-hidden rounded-2xl border border-[#047857]/20 bg-gradient-to-br from-[#ECFDF5] to-white p-5"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#047857] text-white">
+                          <Info className="h-4.5 w-4.5" />
+                        </span>
+                        <div>
+                          <h3 id="visitor-tips-heading" className="text-sm font-extrabold text-[#064E3B]">
+                            Tips Pengunjung
+                          </h3>
+                          <p className="text-[11px] font-semibold text-[#64748B]">
+                            Persiapan aman &amp; nyaman selama berkunjung
+                          </p>
+                        </div>
+                      </div>
+
+                      <h4 className="mt-4 text-xs font-extrabold tracking-wide text-[#047857] uppercase">
+                        Wajib Bawa
+                      </h4>
+                      <ul className="mt-2 space-y-1.5">
+                        {VISITOR_TIPS_BRING.map((item) => (
+                          <li key={item} className="flex items-start gap-2 text-sm leading-relaxed text-[#334155]">
+                            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#047857]" />
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+
+                      <h4 className="mt-4 text-xs font-extrabold tracking-wide text-rose-600 uppercase">
+                        Wajib Hindari
+                      </h4>
+                      <ul className="mt-2 space-y-1.5">
+                        {VISITOR_TIPS_AVOID.map((item) => (
+                          <li key={item} className="flex items-start gap-2 text-sm leading-relaxed text-[#334155]">
+                            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
                 </div>
               </>
             )}

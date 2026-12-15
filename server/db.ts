@@ -1,5 +1,6 @@
 import { createClient, type Client } from "@libsql/client";
 import crypto from "node:crypto";
+import { refreshDestinationData } from "./destinations-refresh.ts";
 
 let client: Client | null = null;
 
@@ -140,6 +141,7 @@ const SCHEMA_STATEMENTS = [
     is_demo INTEGER NOT NULL DEFAULT 1,
     status TEXT NOT NULL DEFAULT 'approved',
     view_count INTEGER NOT NULL DEFAULT 0,
+    like_count INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
   `CREATE TABLE IF NOT EXISTS reviews (
@@ -283,6 +285,12 @@ export async function initializeDatabase(): Promise<void> {
 
   try {
     await db.execute("ALTER TABLE users ADD COLUMN phone TEXT");
+  } catch {
+    // Column already exists
+  }
+
+  try {
+    await db.execute("ALTER TABLE places ADD COLUMN like_count INTEGER NOT NULL DEFAULT 0");
   } catch {
     // Column already exists
   }
@@ -1164,4 +1172,6 @@ export async function initializeDatabase(): Promise<void> {
   await db.execute("UPDATE places SET address = REPLACE(address, ' (Data Contoh)', '') WHERE address LIKE '%(Data Contoh)%'");
   await db.execute("UPDATE places SET opening_hours = REPLACE(REPLACE(REPLACE(opening_hours, ' (Estimasi demonstrasi, belum terverifikasi pengelola)', ' (Perkiraan jam buka)'), ' (Estimasi demonstrasi, belum terverifikasi)', ' (Perkiraan jam buka)'), ' (Estimasi demonstrasi)', '') WHERE opening_hours LIKE '%Estimasi demonstrasi%'");
   await db.execute("UPDATE places SET contact_info = REPLACE(REPLACE(contact_info, ' (Data Demonstrasi)', ''), 'Data kontak demonstrasi', 'Informasi kontak tersedia di lokasi') WHERE contact_info LIKE '%demonstrasi%' OR contact_info LIKE '%Demonstrasi%'");
+
+  await refreshDestinationData(db);
 }

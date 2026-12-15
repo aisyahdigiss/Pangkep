@@ -357,6 +357,7 @@ async function getPlacesWithRatings(filters?: {
     is_demo: Number(row.is_demo),
     status: String(row.status ?? "approved"),
     view_count: Number(row.view_count),
+    like_count: Number(row.like_count || 0),
     created_at: String(row.created_at ?? ""),
     avg_rating: Math.round(Number(row.avg_rating || 0) * 10) / 10,
     review_count: Number(row.review_count || 0),
@@ -982,12 +983,20 @@ export async function createApp() {
           args: [req.auth!.userId, placeId],
         });
         saved = false;
+        await db.execute({
+          sql: "UPDATE places SET like_count = MAX(like_count - 1, 0) WHERE id = ?",
+          args: [placeId],
+        });
       } else {
         await db.execute({
           sql: "INSERT INTO favorites (user_id, place_id) VALUES (?, ?)",
           args: [req.auth!.userId, placeId],
         });
         saved = true;
+        await db.execute({
+          sql: "UPDATE places SET like_count = like_count + 1 WHERE id = ?",
+          args: [placeId],
+        });
       }
 
       const all = await db.execute({
@@ -995,9 +1004,16 @@ export async function createApp() {
         args: [req.auth!.userId],
       });
 
+      const likeRes = await db.execute({
+        sql: "SELECT like_count FROM places WHERE id = ?",
+        args: [placeId],
+      });
+
       res.json({
         saved,
         favoriteIds: all.rows.map((r) => Number(r.place_id)),
+        placeId,
+        likeCount: Number(likeRes.rows[0]?.like_count ?? 0),
       });
     } catch (err) {
       console.error("Toggle favorite error:", err);

@@ -2,6 +2,11 @@ import { useState } from "react";
 import { Compass, Heart, MapPin, Star } from "lucide-react";
 import type { Place } from "../types";
 
+function formatLikeCount(n: number): string {
+  if (n >= 1000) return `${(n / 1000).toFixed(1).replace(".0", "")} rb`;
+  return String(n);
+}
+
 interface PlaceCardProps {
   place: Place;
   isFavorite: boolean;
@@ -61,13 +66,14 @@ export function PlaceCard({
             e.stopPropagation();
             onToggleFavorite(place.id);
           }}
-          className="absolute top-3.5 right-3.5 flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-[#172B25] shadow-sm backdrop-blur-sm transition-transform duration-150 hover:scale-105"
+          className="absolute top-3.5 right-3.5 flex h-9 items-center justify-center gap-1 rounded-full bg-white/95 pr-2.5 pl-2.5 text-[#172B25] shadow-sm backdrop-blur-sm transition-transform duration-150 hover:scale-105"
         >
           <Heart
-            className={`h-4 w-4 ${
-              isFavorite ? "fill-[#075B43] text-[#075B43]" : "text-[#172B25]"
-            }`}
+            className={`h-4 w-4 ${isFavorite ? "fill-rose-500 text-rose-500" : ""}`}
           />
+          <span className="text-[11px] font-extrabold tabular-nums" aria-label={`${place.like_count ?? 0} kali disukai`}>
+            {formatLikeCount(place.like_count ?? 0)}
+          </span>
         </button>
 
         <div className="absolute right-4 bottom-4 left-4 text-white">
@@ -143,13 +149,14 @@ export function PlaceCard({
             e.stopPropagation();
             onToggleFavorite(place.id);
           }}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#64748B] transition-colors hover:bg-[#EAF4EF] hover:text-[#075B43]"
+          className="flex h-9 shrink-0 items-center justify-center gap-1 rounded-full px-2 text-[#64748B] transition-colors hover:bg-[#EAF4EF] hover:text-rose-600"
         >
           <Heart
-            className={`h-4 w-4 ${
-              isFavorite ? "fill-[#075B43] text-[#075B43]" : ""
-            }`}
+            className={`h-4 w-4 ${isFavorite ? "fill-rose-500 text-rose-500" : ""}`}
           />
+          <span className="text-[11px] font-bold tabular-nums" aria-label={`${place.like_count ?? 0} kali disukai`}>
+            {formatLikeCount(place.like_count ?? 0)}
+          </span>
         </button>
       </article>
     );
@@ -189,13 +196,14 @@ export function PlaceCard({
           e.stopPropagation();
           onToggleFavorite(place.id);
         }}
-        className="absolute top-3 right-3 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-[#172B25] backdrop-blur-sm transition-transform duration-150 hover:scale-105"
+        className={`absolute top-3 right-3 flex h-9 items-center justify-center gap-1 rounded-full bg-white/90 pr-2.5 pl-2 text-[#172B25] backdrop-blur-sm transition-transform duration-150 hover:scale-105 ${
+          isFavorite ? "shadow-md" : "shadow-sm"
+        }`}
       >
-        <Heart
-          className={`h-4 w-4 ${
-            isFavorite ? "fill-[#075B43] text-[#075B43]" : "text-[#172B25]"
-          }`}
-        />
+        <Heart className={`h-4 w-4 ${isFavorite ? "fill-rose-500 text-rose-500" : ""}`} />
+        <span className="text-[11px] font-extrabold tabular-nums" aria-label={`${place.like_count ?? 0} kali disukai`}>
+          {formatLikeCount(place.like_count ?? 0)}
+        </span>
       </button>
 
       <div

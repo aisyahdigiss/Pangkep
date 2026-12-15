@@ -203,7 +203,7 @@ export const api = {
   getFavorites: () => apiFetch<{ favoriteIds: number[] }>("/api/favorites"),
 
   toggleFavorite: (placeId: number) =>
-    apiFetch<{ saved: boolean; favoriteIds: number[] }>("/api/favorites/toggle", {
+    apiFetch<{ saved: boolean; favoriteIds: number[]; placeId: number; likeCount: number }>("/api/favorites/toggle", {
       method: "POST",
       body: JSON.stringify({ placeId }),
     }),

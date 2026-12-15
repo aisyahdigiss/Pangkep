@@ -6,6 +6,7 @@ import type {
   Place,
   Product,
   RegionalEvent,
+  DistrictOverrides,
   Review,
   SavedItinerary,
   ShipSchedule,
@@ -107,6 +108,8 @@ export const api = {
       events: RegionalEvent[];
       regions: string[];
       umkmStores?: UmkmProfile[];
+      siteSettings?: Record<string, string>;
+      districtOverrides?: DistrictOverrides;
     }>("/api/bootstrap"),
 
   getPlaces: (params: Record<string, string | number | undefined>) => {
@@ -501,6 +504,76 @@ export const api = {
     apiFetch<{ message: string }>(`/api/admin/ship-schedules/${id}`, {
       method: "PUT",
       body: JSON.stringify(payload),
+      useAdminToken: true,
+    }),
+
+  // Admin CRUD cerita budaya
+  getAdminStories: () =>
+    apiFetch<{ stories: Story[] }>("/api/admin/stories", { useAdminToken: true }),
+  adminCreateStory: (payload: Record<string, unknown>) =>
+    apiFetch<{ message: string }>("/api/admin/stories", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      useAdminToken: true,
+    }),
+  adminUpdateStory: (id: number, payload: Record<string, unknown>) =>
+    apiFetch<{ message: string }>(`/api/admin/stories/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+      useAdminToken: true,
+    }),
+  adminDeleteStory: (id: number) =>
+    apiFetch<{ message: string }>(`/api/admin/stories/${id}`, {
+      method: "DELETE",
+      useAdminToken: true,
+    }),
+
+  // Admin hero & banner settings
+  getAdminSiteSettings: () =>
+    apiFetch<{ settings: Record<string, string> }>("/api/admin/site-settings", { useAdminToken: true }),
+  adminSaveSiteSettings: (settings: Record<string, string>) =>
+    apiFetch<{ message: string }>("/api/admin/site-settings", {
+      method: "PUT",
+      body: JSON.stringify({ settings }),
+      useAdminToken: true,
+    }),
+
+  // Admin kecamatan / hasil bumi
+  getAdminDistrictOverrides: () =>
+    apiFetch<{ overrides: DistrictOverrides }>("/api/admin/district-overrides", { useAdminToken: true }),
+  adminSaveDistrictOverrides: (overrides: DistrictOverrides) =>
+    apiFetch<{ message: string }>("/api/admin/district-overrides", {
+      method: "PUT",
+      body: JSON.stringify({ overrides }),
+      useAdminToken: true,
+    }),
+
+  // Admin UMKM full CRUD
+  adminCreateUmkm: (payload: Record<string, unknown>) =>
+    apiFetch<{ message: string }>("/api/admin/umkm", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      useAdminToken: true,
+    }),
+  adminUpdateUmkm: (id: number, payload: Record<string, unknown>) =>
+    apiFetch<{ message: string }>(`/api/admin/umkm/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+      useAdminToken: true,
+    }),
+  adminDeleteUmkm: (id: number) =>
+    apiFetch<{ message: string }>(`/api/admin/umkm/${id}`, {
+      method: "DELETE",
+      useAdminToken: true,
+    }),
+
+  // Admin backup & reset
+  getAdminBackup: () =>
+    apiFetch<Record<string, unknown>>("/api/admin/backup", { useAdminToken: true }),
+  adminResetData: (confirm: string) =>
+    apiFetch<{ message: string }>("/api/admin/reset-data", {
+      method: "POST",
+      body: JSON.stringify({ confirm }),
       useAdminToken: true,
     }),
 

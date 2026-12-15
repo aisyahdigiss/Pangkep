@@ -90,7 +90,35 @@ export interface Story {
   content: string;
   author: string;
   published_at: string;
+  region?: string | null;
+  meaning?: string | null;
 }
+
+export interface HeroSlide {
+  id: string;
+  image: string;
+  alt: string;
+  eyebrow: string;
+  title: string;
+  description: string;
+}
+
+export interface SiteSettings {
+  homeSlides?: HeroSlide[];
+  maritimeHeroImage?: string;
+  aboutHeroImage?: string;
+  homeTitle?: string;
+  homeSubtitle?: string;
+}
+
+export interface DistrictOverride {
+  commodities?: string[];
+  summary?: string;
+  photo?: string;
+  photoAlt?: string;
+}
+
+export type DistrictOverrides = Record<string, DistrictOverride>;
 
 export interface RegionalEvent {
   id: number;
@@ -98,6 +126,9 @@ export interface RegionalEvent {
   title: string;
   category: string;
   event_date: string;
+  start_date?: string;
+  end_date?: string;
+  event_time?: string | null;
   location: string;
   region: string;
   image_url: string;

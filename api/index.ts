@@ -1,12 +1,35 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createApp } from "../server.ts";
 
-let appPromise: ReturnType<typeof createApp> | null = null;
+type ExpressApp = Awaited<ReturnType<typeof createApp>>;
 
-export default async function handler(req: IncomingMessage, res: ServerResponse) {
+let appPromise: Promise<ExpressApp> | null = null;
+
+function getApp(): Promise<ExpressApp> {
   if (!appPromise) {
-    appPromise = createApp();
+    appPromise = createApp().catch((err) => {
+      appPromise = null;
+      throw err;
+    });
   }
-  const app = await appPromise;
-  app(req as never, res as never);
+  return appPromise;
+}
+
+export default async function handler(
+  req: IncomingMessage,
+  res: ServerResponse
+) {
+  try {
+    const app = await getApp();
+    app(req as never, res as never);
+  } catch (err) {
+    console.error("Serverless handler error:", err);
+    if (!res.headersSent) {
+      res.statusCode = 500;
+      res.setHeader("content-type", "application/json");
+    }
+    if (!res.writableEnded) {
+      res.end(JSON.stringify({ error: "Server gagal memulai." }));
+    }
+  }
 }

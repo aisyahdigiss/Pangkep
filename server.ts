@@ -331,7 +331,7 @@ function mapEventRow(row: Record<string, unknown>) {
   };
 }
 
-async function startServer() {
+export async function createApp() {
   await initializeDatabase();
 
   const app = express();
@@ -1952,6 +1952,12 @@ ${storiesText}`,
     }
   });
 
+  return app;
+}
+
+async function startServer() {
+  const app = await createApp();
+
   // Vite dev middleware or static production build
   const distPath = path.resolve(__dirname, "dist");
   if (process.env.NODE_ENV !== "production") {
@@ -1974,7 +1980,9 @@ ${storiesText}`,
   });
 }
 
-startServer().catch((err) => {
-  console.error("Failed to start server:", err);
-  process.exit(1);
-});
+if (!process.env.VERCEL) {
+  startServer().catch((err) => {
+    console.error("Failed to start server:", err);
+    process.exit(1);
+  });
+}

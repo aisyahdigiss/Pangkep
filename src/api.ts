@@ -85,7 +85,9 @@ async function apiFetch<T>(
   if (!headers.has("Content-Type") && fetchOpts.body) {
     headers.set("Content-Type", "application/json");
   }
-  const token = useAdminToken ? memoryAdminToken : getAuthToken();
+  // Panel admin di halaman profil memakai token login admin biasa, sedangkan
+  // dashboard admin memakai token passcode. Pakai salah satu yang tersedia.
+  const token = useAdminToken ? memoryAdminToken || getAuthToken() : getAuthToken();
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }

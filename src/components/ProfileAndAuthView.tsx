@@ -16,6 +16,7 @@ import {
   Package,
   Pencil,
   Plus,
+  RefreshCw,
   Shield,
   Ship,
   ShoppingBag,
@@ -54,6 +55,7 @@ interface ProfileAndAuthViewProps {
   onNavigate: (page: AppPage) => void;
   onPreferencesUpdated: (prefs: string[]) => void;
   onUserUpdated: (user: UserProfile) => void;
+  onRefreshPublicData?: () => Promise<void>;
   onNotify: (msg: string, type?: "success" | "error") => void;
 }
 
@@ -129,6 +131,7 @@ export function ProfileAndAuthView({
   onNavigate,
   onPreferencesUpdated,
   onUserUpdated,
+  onRefreshPublicData,
   onNotify,
 }: ProfileAndAuthViewProps) {
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
@@ -871,7 +874,13 @@ export function ProfileAndAuthView({
         </section>
       )}
 
-      {role === "admin" && <AdminUmkmPanel places={places} onNotify={onNotify} />}
+      {role === "admin" && (
+        <AdminUmkmPanel
+          places={places}
+          onNotify={onNotify}
+          onRefreshPublicData={onRefreshPublicData}
+        />
+      )}
 
       {showMatcher && (
         <PreferenceMatcherModal
@@ -1749,9 +1758,11 @@ function ProductManager({
 function AdminUmkmPanel({
   places,
   onNotify,
+  onRefreshPublicData,
 }: {
   places: Place[];
   onNotify: (msg: string, type?: "success" | "error") => void;
+  onRefreshPublicData?: () => Promise<void>;
 }) {
   const [partners, setPartners] = useState<
     Array<UmkmProfile & { owner_email: string; product_count: number }>
@@ -1768,33 +1779,45 @@ function AdminUmkmPanel({
     }>
   >([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [tab, setTab] = useState<"users" | "partners">("partners");
 
-  const load = async () => {
+  const load = async (showSpinner = false) => {
+    if (showSpinner) setLoading(true);
     try {
       const [partnerRes, userRes] = await Promise.all([
         api.getAdminUmkmPartners(),
         api.getAdminUsers(),
       ]);
-      setPartners(partnerRes.partners);
-      setUsers(userRes.users);
+      setPartners(partnerRes.partners ?? []);
+      setUsers(userRes.users ?? []);
+      setLoadError(null);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "Gagal memuat data admin", "error");
+      const msg = err instanceof Error ? err.message : "Gagal memuat data admin";
+      setLoadError(msg);
+      onNotify(msg, "error");
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    load();
+    void load(true);
+    // Muat ulang otomatis berkala agar pendaftar baru langsung terlihat.
+    const timer = window.setInterval(() => { void load(); }, 20000);
+    return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const updateStatus = async (id: number, status: "approved" | "inactive") => {
     try {
       const res = await api.updateUmkmStatus(id, status);
-      onNotify(res.message, "success");
+      onNotify(
+        status === "approved" ? "Toko diverifikasi dan tampil di katalog publik." : res.message,
+        "success"
+      );
       await load();
+      if (status === "approved") await onRefreshPublicData?.();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : "Gagal mengubah status toko", "error");
     }
@@ -1827,23 +1850,46 @@ function AdminUmkmPanel({
         </div>
       </div>
 
-      <div className="flex gap-2 rounded-xl bg-white p-1">
-        {[
-          { id: "partners" as const, label: `Mitra UMKM (${partners.length})` },
-          { id: "users" as const, label: `Pengguna (${users.length})` },
-        ].map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={`min-h-[40px] flex-1 rounded-lg text-xs font-bold ${
-              tab === t.id ? "bg-[#047857] text-white" : "text-[#64748B]"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-1 gap-2 rounded-xl bg-white p-1">
+          {[
+            { id: "partners" as const, label: `Mitra UMKM (${partners.length})` },
+            { id: "users" as const, label: `Pengguna (${users.length})` },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`min-h-[40px] flex-1 rounded-lg text-xs font-bold ${
+                tab === t.id ? "bg-[#047857] text-white" : "text-[#64748B]"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => void load(true)}
+          className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[#172B25]/10 bg-white px-4 text-xs font-bold text-[#172B25] hover:bg-[#FAFAFC]"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+          Muat Ulang
+        </button>
       </div>
+
+      {loadError && !loading && (
+        <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-xs text-red-800">
+          <p className="font-bold">Data admin gagal dimuat: {loadError}</p>
+          <button
+            type="button"
+            onClick={() => void load(true)}
+            className="mt-2 inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#075B43] px-4 font-bold text-white"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Coba Lagi
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <p className="text-sm text-[#64748B]">Memuat data...</p>

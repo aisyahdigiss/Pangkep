@@ -25,6 +25,7 @@ import type {
   Review,
   ShipSchedule,
   ShipScheduleInput,
+  UserProfile,
 } from "../types";
 import { AdminLiveChatSection } from "./AdminLiveChatSection";
 import { fetchAllSessions, subscribeSessions } from "../lib/liveChat";
@@ -38,6 +39,7 @@ import {
 } from "./AdminCrudSections";
 
 interface AdminDashboardViewProps {
+  user?: UserProfile | null;
   categories: Category[];
   onRefreshPublicData: () => Promise<void>;
   onNotify: (msg: string, type?: "success" | "error") => void;
@@ -58,11 +60,14 @@ const SHIP_STATUS_LABELS: Record<string, string> = {
 };
 
 export function AdminDashboardView({
+  user,
   categories,
   onRefreshPublicData,
   onNotify,
 }: AdminDashboardViewProps) {
-  const [hasToken, setHasToken] = useState<boolean>(Boolean(getAdminToken()));
+  const [hasToken, setHasToken] = useState<boolean>(
+    Boolean(getAdminToken()) || user?.role === "admin"
+  );
   const [bootstrap, setBootstrap] = useState<{
     hasPasscodeEnv: boolean;
     isClaimed: boolean;
@@ -189,6 +194,11 @@ export function AdminDashboardView({
       .then(setBootstrap)
       .catch(() => {});
   }, []);
+
+  // Akun admin yang masuk lewat halaman profil juga boleh membuka dashboard ini.
+  useEffect(() => {
+    if (user?.role === "admin" || getAdminToken()) setHasToken(true);
+  }, [user?.role]);
 
   const loadOverview = async () => {
     try {

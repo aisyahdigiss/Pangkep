@@ -795,6 +795,7 @@ export default function App() {
                   setUser((prev) => (prev ? { ...prev, preferences: prefs } : prev))
                 }
                 onUserUpdated={(updated) => setUser(updated)}
+                onRefreshPublicData={loadPublicData}
                 onNotify={notify}
               />
             )}
@@ -820,6 +821,7 @@ export default function App() {
 
             {page === "admin" && (
               <AdminDashboardView
+                user={user}
                 categories={categories}
                 onRefreshPublicData={loadPublicData}
                 onNotify={notify}

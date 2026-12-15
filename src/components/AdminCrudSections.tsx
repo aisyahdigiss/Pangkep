@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Calendar,
+  Check,
   Download,
   MessageCircle,
   Edit3,
   LoaderCircle,
   MapPin,
   Plus,
+  RefreshCw,
   RotateCcw,
   Ship,
   Trash2,
@@ -833,20 +835,53 @@ export function AdminUmkmSection({
   const [status, setStatus] = useState("approved");
   const [products, setProducts] = useState<ProductDraft[]>([]);
   const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [statusBusy, setStatusBusy] = useState<number | null>(null);
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (showSpinner = false) => {
+    if (showSpinner) setLoading(true);
     try {
       const res = await api.getAdminUmkmPartners();
       setPartners((res.partners ?? []) as never);
+      setLoadError(null);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "Gagal memuat mitra UMKM.", "error");
+      const msg = err instanceof Error ? err.message : "Gagal memuat mitra UMKM.";
+      setLoadError(msg);
+      onNotify(msg, "error");
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    void load(true);
+    // Muat ulang otomatis berkala agar pendaftar baru langsung terlihat di admin.
+    const timer = window.setInterval(() => { void load(); }, 20000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const setPartnerStatus = async (
+    partner: UmkmProfile,
+    nextStatus: "approved" | "inactive"
+  ) => {
+    setStatusBusy(partner.id);
+    try {
+      await api.updateUmkmStatus(partner.id, nextStatus);
+      onNotify(
+        nextStatus === "approved"
+          ? `${partner.business_name} diverifikasi dan tampil di katalog publik.`
+          : `${partner.business_name} dinonaktifkan.`,
+        "success"
+      );
+      await load();
+      if (nextStatus === "approved") await onRefreshPublicData();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Gagal mengubah status toko.", "error");
+    } finally {
+      setStatusBusy(null);
+    }
+  };
 
   // Load villages for selected district (wilayah.id 73.10)
   useEffect(() => {
@@ -933,17 +968,92 @@ export function AdminUmkmSection({
     }
   };
 
+  const pendingPartners = partners.filter((p) => p.status === "pending");
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-bold text-[#172B25]">Direktori 135+ UMKM & Produk</h2>
+          <h2 className="text-base font-bold text-[#172B25]">Direktori 135+ UMKM &amp; Produk</h2>
           <p className="text-xs text-[#64748B]">Tambah, edit, dan hapus toko UMKM. Setiap perubahan langsung memperbarui counter di seluruh halaman.</p>
         </div>
-        <button type="button" onClick={openCreate} className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#075B43] px-4 text-xs font-bold text-white hover:bg-[#054533]">
-          <Plus className="h-4 w-4" /> Tambah UMKM Baru
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void load(true)}
+            className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#172B25]/12 bg-white px-4 text-xs font-bold text-[#172B25] hover:bg-[#FAFAFC]"
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Muat Ulang
+          </button>
+          <button type="button" onClick={openCreate} className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#075B43] px-4 text-xs font-bold text-white hover:bg-[#054533]">
+            <Plus className="h-4 w-4" /> Tambah UMKM Baru
+          </button>
+        </div>
       </div>
+
+      {loadError && !loading && (
+        <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-xs text-red-800">
+          <p className="font-bold">Daftar mitra gagal dimuat: {loadError}</p>
+          <button
+            type="button"
+            onClick={() => void load(true)}
+            className="mt-2 inline-flex min-h-[36px] items-center gap-2 rounded-full bg-[#075B43] px-4 font-bold text-white"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Coba Lagi
+          </button>
+        </div>
+      )}
+
+      {!loading && pendingPartners.length > 0 && (
+        <div className="rounded-2xl border border-amber-300/70 bg-amber-50/70 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-extrabold text-amber-900">
+                Verifikasi Mitra UMKM Baru ({pendingPartners.length})
+              </h3>
+              <p className="mt-1 text-xs text-amber-800/80">
+                Pendaftar yang menunggu persetujuan. Klik Setujui agar toko langsung tampil di katalog publik.
+              </p>
+            </div>
+          </div>
+          <div className="mt-3 space-y-2">
+            {pendingPartners.map((p) => (
+              <div key={p.id} className="flex flex-col gap-3 rounded-xl border border-amber-300/60 bg-white p-4 sm:flex-row sm:items-center">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-sm font-extrabold text-amber-800">
+                  {p.business_name.slice(0, 1).toUpperCase()}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-bold text-[#172B25]">{p.business_name}</p>
+                  <p className="truncate text-xs text-[#64748B]">
+                    {p.owner_name} · {p.category} · Kec. {p.region}{p.village ? ` · ${p.village}` : ""}
+                  </p>
+                  <p className="truncate text-[11px] text-[#64748B]">
+                    WA {p.whatsapp}{p.owner_email ? ` · ${p.owner_email}` : ""} · Pembayaran: {p.payment_method === "qris" ? "QRIS" : "Bayar Nanti/COD"}
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={statusBusy === p.id}
+                    onClick={() => void setPartnerStatus(p, "approved")}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#059669] px-4 text-xs font-bold text-white hover:bg-[#047857] disabled:opacity-60"
+                  >
+                    <Check className="h-3.5 w-3.5" /> {statusBusy === p.id ? "Memproses..." : "Setujui"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={statusBusy === p.id}
+                    onClick={() => void setPartnerStatus(p, "inactive")}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-red-200 px-4 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-60"
+                  >
+                    <X className="h-3.5 w-3.5" /> Tolak
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {loading ? (
         <div className="flex items-center justify-center gap-2 rounded-2xl border border-[#172B25]/8 bg-white p-8 text-xs font-semibold text-[#64748B]">
@@ -968,6 +1078,16 @@ export function AdminUmkmSection({
                   {typeof p.product_count === "number" ? ` · ${p.product_count} produk` : ""}
                 </p>
               </div>
+              {p.status !== "approved" && (
+                <button
+                  type="button"
+                  disabled={statusBusy === p.id}
+                  onClick={() => void setPartnerStatus(p, "approved")}
+                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full bg-[#059669] px-4 text-xs font-bold text-white hover:bg-[#047857] disabled:opacity-60"
+                >
+                  <Check className="h-3.5 w-3.5" /> Setujui
+                </button>
+              )}
               <ActionButtons
                 editLabel={`Edit UMKM ${p.business_name}`}
                 deleteLabel={`Hapus UMKM ${p.business_name}`}

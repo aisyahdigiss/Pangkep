@@ -14,6 +14,9 @@ const BT = String.fromCharCode(96);
     console.log("ok", tag);
   };
 
+  if (s.includes('"site_default_whatsapp"')) {
+    console.log("server.ts: already patched, skip");
+  } else {
   // 1) Add key to allow-list
   rep(
     '"site_home_subtitle",\n  ]);',
@@ -48,16 +51,19 @@ const BT = String.fromCharCode(96);
 
   writeFileSync(path, crlf ? s.replace(/\n/g, "\r\n") : s);
   console.log("patched server.ts");
+  }
 }
 
 // ---------- src/types.ts ----------
 {
   const path = "src/types.ts";
   let s = readFileSync(path, "utf8");
+  const crlf = s.includes("\r\n");
+  if (crlf) s = s.replace(/\r\n/g, "\n");
   const old = "  homeSubtitle?: string;\n}";
   if (!s.includes(old)) throw new Error("NOT FOUND types SiteSettings");
   s = s.replace(old, "  homeSubtitle?: string;\n  defaultWhatsapp?: string;\n}");
-  writeFileSync(path, s);
+  writeFileSync(path, crlf ? s.replace(/\n/g, "\r\n") : s);
   console.log("patched src/types.ts");
 }
 

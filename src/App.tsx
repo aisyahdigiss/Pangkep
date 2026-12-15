@@ -12,13 +12,14 @@ import {
   Info,
   Instagram,
   Map as MapIcon,
-  Menu,
+  Moon,
   PlusCircle,
   Route,
+  Search,
   Sparkles,
+  Sun,
   Twitter,
   User,
-  X,
   XCircle,
   Youtube,
 } from "lucide-react";
@@ -31,7 +32,7 @@ import { DaengUdaMascot } from "./components/DaengUdaMascot";
 import { ExploreMapView } from "./components/ExploreMapView";
 import { ExploreView } from "./components/ExploreView";
 import { GalleryView } from "./components/GalleryView";
-import { HomeView } from "./components/HomeView";
+import { HomeView, NAV_LINKS } from "./components/HomeView";
 import { ItineraryPlannerView } from "./components/ItineraryPlannerView";
 import { PlaceDetailView } from "./components/PlaceDetailView";
 import { ProfileAndAuthView } from "./components/ProfileAndAuthView";
@@ -146,7 +147,17 @@ export default function App() {
 
   const historyDepthRef = useRef<number>(1);
   const [canGoBackInApp, setCanGoBackInApp] = useState<boolean>(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    try {
+      const saved = localStorage.getItem("pangkephub.theme");
+      if (saved === "light" || saved === "dark") return saved;
+    } catch {
+      // ignore blocked storage
+    }
+    return "dark";
+  });
+  const [headerSearch, setHeaderSearch] = useState<string>("");
+  const isHome = page === "home";
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [places, setPlaces] = useState<Place[]>([]);
@@ -194,12 +205,21 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [toast]);
 
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+    try {
+      localStorage.setItem("pangkephub.theme", theme);
+    } catch {
+      // ignore blocked storage
+    }
+  }, [theme]);
+
   const applyNavEntry = useCallback((entry: NavHistoryEntry) => {
     setPage(entry.page);
     setSelectedPlaceId(entry.selectedPlaceId);
     setMapFocusPlaceId(entry.mapFocusPlaceId);
     setExploreFilter(entry.exploreFilter || {});
-    setMobileMenuOpen(false);
     window.scrollTo({ top: 0, behavior: "auto" });
   }, []);
 
@@ -233,16 +253,6 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [applyNavEntry]);
-
-  // Close mobile menu on Escape
-  useEffect(() => {
-    if (!mobileMenuOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMobileMenuOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [mobileMenuOpen]);
 
   const pushNavEntry = useCallback(
     (entry: NavHistoryEntry) => {
@@ -305,9 +315,14 @@ export default function App() {
     [pushNavEntry, selectedPlaceId]
   );
 
+  const handleHeaderSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = headerSearch.trim();
+    navigate("explore", q ? { q } : {});
+  };
+
   const goBack = useCallback(
     (fallback: AppPage = "home") => {
-      setMobileMenuOpen(false);
       if (canGoBackInApp && historyDepthRef.current > 1) {
         window.history.back();
         return;
@@ -422,114 +437,118 @@ export default function App() {
     navigate("home");
   };
 
-  const mobileExtraLinks: { id: AppPage; label: string; icon: typeof Calendar }[] = [
-    { id: "gallery", label: "Galeri Pangkep", icon: Images },
-    { id: "culture", label: "Budaya & Event", icon: Calendar },
-    { id: "assistant", label: "Smart Travel Assistant", icon: Sparkles },
-    { id: "favorites", label: `Favorit (${favoriteIds.length})`, icon: Heart },
-    { id: "contribute", label: "Kontribusi Masyarakat", icon: PlusCircle },
-    { id: "about", label: "Tentang Aplikasi", icon: Info },
-    { id: "help", label: "Pusat Bantuan", icon: HelpCircle },
-  ];
-
   return (
-    <div className="min-h-screen bg-[#FAFAFC] pb-24 text-[#172B25] lg:pb-0">
-      {/* 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-40 border-b border-[#172B25]/8 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:gap-8 lg:px-8">
-          {/* Zone 1: Single-line Wordmark */}
-          <button
-            type="button"
-            onClick={() => navigate("home")}
-            className="shrink-0 truncate text-left text-[17px] leading-none font-extrabold tracking-tight text-[#047857] sm:text-lg"
-          >
-            ExplorePangkep
-          </button>
+    <div className="pk-app relative min-h-screen overflow-x-clip pb-24 lg:pb-0">
+      {/* PangkepHub Top Navigation Bar */}
+      <header className="pk-header sticky top-0 z-40">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex h-16 items-center gap-3 md:gap-4 lg:gap-6">
+            {/* Brand: logo + Bumi Tiga Dimensi subtitle */}
+            <button
+              type="button"
+              onClick={() => navigate("home")}
+              className="flex shrink-0 items-center gap-2.5 text-left focus:outline-none"
+              aria-label="PangkepHub — Bumi Tiga Dimensi"
+            >
+              <span className="pk-logo-mark relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl">
+                <svg viewBox="0 0 24 24" className="h-5 w-5 text-white" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3 19 9 8l4 7 2.5-4L21 19H3Z" fill="currentColor" fillOpacity="0.24" />
+                  <path d="M3 19 9 8l4 7 2.5-4L21 19H3Z" />
+                  <path d="M15.5 5.5c1.6.5 2.6 1.7 2.9 3.4" />
+                </svg>
+              </span>
+              <span className="flex flex-col leading-none">
+                <span className="pk-heading text-[19px] leading-none font-extrabold tracking-tight sm:text-xl">
+                  Pangkep<span className="pk-brand-accent">Hub</span>
+                </span>
+                <span className="pk-muted mt-1 text-[9px] leading-none font-bold tracking-[0.2em] uppercase sm:text-[10px]">
+                  Bumi Tiga Dimensi
+                </span>
+              </span>
+            </button>
 
-          {/* Zone 2: Single-Line Navigation Links */}
-          <nav aria-label="Navigasi utama desktop" className="hidden items-center gap-4 text-sm font-semibold text-[#64748B] lg:flex xl:gap-5">
-            {[
-              { id: "home", label: "Beranda" },
-              { id: "explore", label: "Jelajah" },
-              { id: "map", label: "Peta" },
-              { id: "itinerary", label: "Itinerary" },
-              { id: "culture", label: "Budaya" },
-              { id: "gallery", label: "Galeri" },
-              { id: "assistant", label: "Asisten AI" },
-            ].map((item) => {
-              const active =
-                page === item.id || (item.id === "explore" && page === "detail");
+            {/* Centered quick search (desktop) */}
+            <form onSubmit={handleHeaderSearch} role="search" className="mx-auto hidden min-w-0 max-w-xl flex-1 md:block">
+              <div className="relative">
+                <Search className="pk-muted pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={headerSearch}
+                  onChange={(e) => setHeaderSearch(e.target.value)}
+                  placeholder="Cari hidden gem, pulau, atau bolu pangkep..."
+                  aria-label="Cari hidden gem, pulau, atau bolu pangkep"
+                  className="pk-search-input h-11 w-full rounded-full pr-4 pl-11 text-[13px]"
+                />
+              </div>
+            </form>
+
+            {/* Theme toggle + user profile avatar */}
+            <div className="ml-auto flex shrink-0 items-center gap-2 md:ml-0">
+              <button
+                type="button"
+                onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
+                aria-label={theme === "dark" ? "Ganti ke tema terang" : "Ganti ke tema gelap"}
+                title={theme === "dark" ? "Tema terang" : "Tema gelap"}
+                className="pk-icon-btn relative flex h-10 w-10 items-center justify-center rounded-full"
+              >
+                <Sun className={`h-[18px] w-[18px] transition-all duration-300 ${theme === "dark" ? "scale-100 rotate-0 opacity-100" : "scale-0 -rotate-90 opacity-0"}`} />
+                <Moon className={`absolute h-[18px] w-[18px] transition-all duration-300 ${theme === "dark" ? "scale-0 rotate-90 opacity-0" : "scale-100 rotate-0 opacity-100"}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate("profile")}
+                title={user ? `Profil ${user.name}` : "Masuk / Profil"}
+                aria-label={user ? `Profil ${user.name}` : "Masuk atau buka profil"}
+                className="pk-avatar relative flex h-10 w-10 items-center justify-center rounded-full text-sm font-extrabold"
+              >
+                {user ? (
+                  <span>{user.name.trim().charAt(0).toUpperCase() || "P"}</span>
+                ) : (
+                  <User className="h-[18px] w-[18px]" />
+                )}
+                <span className="absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full border-2 border-[var(--pk-bg)] bg-[#34D399]" />
+              </button>
+            </div>
+          </div>
+
+          {/* Centered quick search (mobile) */}
+          <form onSubmit={handleHeaderSearch} role="search" className="pb-3 md:hidden">
+            <div className="relative">
+              <Search className="pk-muted pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2" />
+              <input
+                type="search"
+                value={headerSearch}
+                onChange={(e) => setHeaderSearch(e.target.value)}
+                placeholder="Cari hidden gem, pulau, atau bolu pangkep..."
+                aria-label="Cari hidden gem, pulau, atau bolu pangkep"
+                className="pk-search-input h-11 w-full rounded-full pr-4 pl-10 text-[13px]"
+              />
+            </div>
+          </form>
+
+          {/* Desktop section navigation */}
+          <nav aria-label="Navigasi utama desktop" className="hidden h-9 items-center justify-center gap-1 lg:flex">
+            {NAV_LINKS.map((item) => {
+              const active = page === item.id || (item.id === "explore" && page === "detail");
               return (
                 <button
                   key={item.id}
                   type="button"
                   aria-current={active ? "page" : undefined}
-                  onClick={() => navigate(item.id as AppPage)}
-                  className={`relative py-1 whitespace-nowrap shrink-0 transition-colors ${
-                    active ? "text-[#075B43]" : "hover:text-[#172B25]"
+                  onClick={() => navigate(item.id)}
+                  className={`rounded-full px-3.5 py-1.5 text-[13px] font-semibold whitespace-nowrap transition-colors ${
+                    active
+                      ? "bg-[rgba(13,148,136,0.16)] text-[var(--pk-teal-ink)]"
+                      : "pk-muted hover:bg-[var(--pk-chip-bg)] hover:text-[var(--pk-heading)]"
                   }`}
                 >
                   {item.label}
-                  {active && (
-                    <span className="absolute right-0 -bottom-0.5 left-0 h-0.5 rounded-full bg-[#075B43]" />
-                  )}
                 </button>
               );
             })}
           </nav>
-
-          {/* Zone 3: 1 Primary Action + Mobile Drawer Toggle */}
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => navigate("profile")}
-              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-[#047857] px-3 py-2 text-xs font-bold whitespace-nowrap text-white transition-colors hover:bg-[#065F46] sm:gap-2 sm:px-4"
-            >
-              <User className="h-4 w-4 shrink-0" />
-              <span className="max-w-[84px] truncate sm:max-w-[140px]">
-                <span className="hidden sm:inline">{user ? user.name : "Masuk / Profil"}</span>
-                <span className="sm:hidden">{user ? "Profil" : "Masuk"}</span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              aria-label={mobileMenuOpen ? "Tutup menu navigasi" : "Buka menu navigasi"}
-              aria-expanded={mobileMenuOpen}
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#172B25]/12 bg-white text-[#172B25] transition-colors hover:bg-[#EAF4EF] hover:text-[#075B43] lg:hidden"
-            >
-              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-            </button>
-          </div>
         </div>
-
-        {/* Mobile/Tablet Quick Menu Drawer */}
-        {mobileMenuOpen && (
-          <div className="border-t border-[#172B25]/8 bg-white px-4 py-3 shadow-lg lg:hidden">
-            <div className="mx-auto grid max-w-7xl grid-cols-2 gap-2 sm:grid-cols-3">
-              {mobileExtraLinks.map((item) => {
-                const Icon = item.icon;
-                const active = page === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => navigate(item.id)}
-                    className={`flex min-h-[42px] items-center gap-2 rounded-xl px-3 text-left text-xs font-semibold transition-colors ${
-                      active
-                        ? "bg-[#075B43] text-white"
-                        : "bg-[#F5F5F0] text-[#172B25] hover:bg-[#EAF4EF] hover:text-[#075B43]"
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
       </header>
 
       {/* Toast Feedback */}
@@ -552,13 +571,14 @@ export default function App() {
       )}
 
       {/* Main Content Container */}
-      <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:px-8 lg:pt-8">
+      <main className="relative mx-auto max-w-7xl px-4 pt-5 sm:px-6 lg:px-8 lg:pt-6">
+        <div className={isHome ? "" : "pk-paper rounded-[28px] p-4 sm:p-6 lg:p-8"}>
         {["culture", "gallery", "favorites", "contribute", "about", "help", "admin"].includes(page) && (
           <div className="mb-4">
             <button
               type="button"
               onClick={() => goBack("home")}
-              className="inline-flex min-h-[38px] items-center gap-2 rounded-full border border-[#172B25]/12 bg-white px-4 text-xs font-semibold text-[#172B25] transition-colors hover:bg-[#EAF4EF] hover:text-[#075B43]"
+              className="inline-flex min-h-[38px] items-center gap-2 rounded-full border border-[#172B25]/12 bg-white px-4 text-xs font-semibold text-[#172B25] transition-colors hover:bg-[#EAF4EF] hover:text-[var(--pk-teal-ink)]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>Kembali</span>
@@ -581,17 +601,7 @@ export default function App() {
             {page === "home" && (
               <HomeView
                 places={places}
-                stories={stories}
-                events={events}
-                regions={regions}
-                user={user}
-                favoriteIds={favoriteIds}
-                likedIds={likedIds}
-                dislikedIds={dislikedIds}
-                onSetPreferenceFeedback={handleSetPreferenceFeedback}
-                onToggleFavorite={handleToggleFavorite}
                 onSelectPlace={handleSelectPlace}
-                onUseItineraryPreset={handleUseItineraryPreset}
                 onNavigate={navigate}
               />
             )}
@@ -728,16 +738,20 @@ export default function App() {
             )}
           </>
         )}
+        </div>
       </main>
 
       {/* Quiet Editorial Footer */}
-      <footer className="mt-16 border-t border-[#172B25]/8 bg-white">
+      <footer className="pk-footer relative mt-16">
         <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-10 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
           <div>
-            <p className="text-base font-extrabold text-[#075B43]">
-              ExplorePangkep
+            <p className="pk-heading text-base font-extrabold tracking-tight">
+              Pangkep<span className="pk-brand-accent">Hub</span>{" "}
+              <span className="pk-muted text-[11px] font-bold tracking-[0.16em] uppercase">
+                · Bumi Tiga Dimensi
+              </span>
             </p>
-            <p className="mt-1 text-xs text-[#64748B]">
+            <p className="pk-muted mt-1 max-w-md text-xs leading-relaxed">
               Discover Pangkep, Plan Your Journey · Platform Pariwisata &amp; UMKM Kabupaten Pangkajene dan Kepulauan.
             </p>
 
@@ -757,7 +771,7 @@ export default function App() {
                     rel="noopener noreferrer"
                     aria-label={social.label}
                     title={social.label}
-                    className="flex h-9 w-9 items-center justify-center rounded-full border border-[#172B25]/10 text-[#64748B] transition-colors hover:border-[#075B43] hover:bg-[#075B43] hover:text-white"
+                    className="pk-muted flex h-9 w-9 items-center justify-center rounded-full border border-[var(--pk-border)] transition-colors hover:border-[#0D9488] hover:bg-[#0D9488] hover:text-white"
                   >
                     <Icon className="h-4 w-4" aria-hidden="true" />
                   </a>
@@ -766,29 +780,29 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs font-semibold text-[#64748B]">
-            <button type="button" onClick={() => navigate("gallery")} className="hover:text-[#075B43]">
+          <div className="pk-muted flex flex-wrap gap-x-6 gap-y-2 text-xs font-semibold">
+            <button type="button" onClick={() => navigate("gallery")} className="hover:text-[var(--pk-teal-ink)]">
               Galeri Pangkep
             </button>
-            <button type="button" onClick={() => navigate("culture")} className="hover:text-[#075B43]">
+            <button type="button" onClick={() => navigate("culture")} className="hover:text-[var(--pk-teal-ink)]">
               Budaya &amp; Event
             </button>
-            <button type="button" onClick={() => navigate("favorites")} className="hover:text-[#075B43]">
+            <button type="button" onClick={() => navigate("favorites")} className="hover:text-[var(--pk-teal-ink)]">
               Favorit
             </button>
-            <button type="button" onClick={() => navigate("contribute")} className="hover:text-[#075B43]">
+            <button type="button" onClick={() => navigate("contribute")} className="hover:text-[var(--pk-teal-ink)]">
               Kontribusi Masyarakat
             </button>
-            <button type="button" onClick={() => navigate("assistant")} className="hover:text-[#075B43]">
+            <button type="button" onClick={() => navigate("assistant")} className="hover:text-[var(--pk-teal-ink)]">
               Smart Travel Assistant
             </button>
-            <button type="button" onClick={() => navigate("about")} className="hover:text-[#075B43]">
+            <button type="button" onClick={() => navigate("about")} className="hover:text-[var(--pk-teal-ink)]">
               Tentang Aplikasi
             </button>
-            <button type="button" onClick={() => navigate("help")} className="hover:text-[#075B43]">
+            <button type="button" onClick={() => navigate("help")} className="hover:text-[var(--pk-teal-ink)]">
               Pusat Bantuan
             </button>
-            <button type="button" onClick={() => navigate("admin")} className="hover:text-[#075B43]">
+            <button type="button" onClick={() => navigate("admin")} className="hover:text-[var(--pk-teal-ink)]">
               Admin
             </button>
           </div>
@@ -801,7 +815,7 @@ export default function App() {
       {/* Mobile Bottom Navigation (5 items exact match to prompt) */}
       <nav
         aria-label="Navigasi utama mobile"
-        className="fixed right-0 bottom-0 left-0 z-40 grid grid-cols-5 border-t border-[#172B25]/10 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
+        className="pk-bottomnav fixed right-0 bottom-0 left-0 z-40 grid grid-cols-5 pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         {[
           { id: "home", label: "Beranda", icon: Home },
@@ -822,7 +836,7 @@ export default function App() {
               aria-current={active ? "page" : undefined}
               onClick={() => navigate(tab.id as AppPage)}
               className={`flex min-h-[60px] flex-col items-center justify-center gap-1 px-1 py-2 text-[10px] font-semibold transition-colors sm:text-[11px] ${
-                active ? "text-[#047857]" : "text-[#64748B]"
+                active ? "text-[var(--pk-teal-ink)]" : "pk-muted"
               }`}
             >
               <Icon className={`h-5 w-5 shrink-0 ${active ? "stroke-[2.4]" : "stroke-[1.8]"}`} />

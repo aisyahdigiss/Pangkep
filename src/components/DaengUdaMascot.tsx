@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Mountain, Sparkles, Store, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Mountain, Store, X } from "lucide-react";
 import type { AppPage } from "../types";
 
 interface DaengUdaMascotProps {
@@ -16,64 +16,32 @@ interface DaengUdaMascotProps {
 }
 
 const GREETING =
-  "Tabe'! Selamat datang di Pangkep. Klik aku kalau butuh petunjuk hidden gem, UMKM lokal, atau teman ngobrol soal rencana perjalanan.";
+  "Tabe'! Lihat 5 pesona Pangkep di atas? Klik aku kapan saja kalau butuh petunjuk hidden gem atau UMKM lokal!";
 
 export function DaengUdaMascot({ onNavigate }: DaengUdaMascotProps) {
-  const [bubbleOpen, setBubbleOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [bubbleOpen, setBubbleOpen] = useState(true);
   const [message, setMessage] = useState(GREETING);
-  const autoDismissRef = useRef<number | null>(null);
-
-  const clearAutoDismiss = () => {
-    if (autoDismissRef.current !== null) {
-      window.clearTimeout(autoDismissRef.current);
-      autoDismissRef.current = null;
-    }
-  };
-
-  const closeBubble = () => {
-    clearAutoDismiss();
-    setBubbleOpen(false);
-    setMenuOpen(false);
-  };
-
-  const showMenu = () => {
-    clearAutoDismiss();
-    setMessage("Mau Daeng Uda antar ke mana hari ini?");
-    setBubbleOpen(true);
-    setMenuOpen(true);
-  };
-
-  const showGreeting = () => {
-    clearAutoDismiss();
-    setMessage(GREETING);
-    setBubbleOpen(true);
-    setMenuOpen(false);
-    autoDismissRef.current = window.setTimeout(() => {
-      setBubbleOpen(false);
-    }, 6500);
-  };
 
   useEffect(() => {
-    showGreeting();
-    return clearAutoDismiss;
+    const onAsk = (event: Event) => {
+      const detail = (event as CustomEvent<{ message?: string }>).detail;
+      setMessage(detail?.message || GREETING);
+      setBubbleOpen(true);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setBubbleOpen(false);
+    };
+    window.addEventListener("pangkephub:daeng-uda", onAsk);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pangkephub:daeng-uda", onAsk);
+      window.removeEventListener("keydown", onKey);
+    };
   }, []);
 
-  useEffect(() => {
-    if (!bubbleOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeBubble();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [bubbleOpen]);
-
   const handleToggle = () => {
-    if (bubbleOpen && menuOpen) {
-      closeBubble();
-    } else {
-      showMenu();
-    }
+    setMessage(GREETING);
+    setBubbleOpen((prev) => !prev);
   };
 
   const handleAction = (
@@ -86,189 +54,233 @@ export function DaengUdaMascot({ onNavigate }: DaengUdaMascotProps) {
       localGemsOnly?: boolean;
     }
   ) => {
-    closeBubble();
+    setBubbleOpen(false);
+    setMessage(GREETING);
     onNavigate(page, opts);
   };
 
   return (
-    <div className="fixed right-4 bottom-[84px] z-40 flex flex-col items-end gap-2.5 sm:right-6 lg:bottom-6">
-      {/* Bubble */}
+    <div className="pointer-events-none fixed right-4 bottom-[88px] z-40 flex flex-col items-end gap-3 sm:right-6 lg:bottom-6">
+      {/* Speech bubble with quick actions */}
       {bubbleOpen && (
         <div
           role="status"
           aria-live="polite"
-          className="w-[min(272px,calc(100vw-2rem))] rounded-2xl rounded-br-none border border-[#075B43]/18 bg-white/95 p-3.5 text-xs leading-relaxed text-[#172B25] shadow-[0_18px_44px_-20px_rgba(7,91,67,0.55)] backdrop-blur-md"
+          className="pk-bubble pk-bubble-in pointer-events-auto w-[min(308px,calc(100vw-2rem))] rounded-3xl rounded-br-lg p-4"
         >
-          <div className="mb-1 flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 font-bold text-[#C2410C]">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2">
               <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-500 opacity-60" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-orange-500" />
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#FB923C] opacity-60" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-[#F97316]" />
               </span>
-              Daeng Uda • Pemandu Pangkep
-            </span>
+              <p className="text-[10px] font-extrabold tracking-[0.16em] text-[#F97316] uppercase">
+                Daeng Uda{" "}
+                <span className="pk-muted font-bold tracking-[0.06em] normal-case">
+                  · Pemandu Pangkep
+                </span>
+              </p>
+            </div>
             <button
               type="button"
-              onClick={closeBubble}
+              onClick={() => setBubbleOpen(false)}
               aria-label="Tutup pesan Daeng Uda"
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[#64748B] transition-colors hover:bg-[#EAF4EF] hover:text-[#075B43]"
+              className="pk-icon-btn -mt-1.5 -mr-1.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
-          <p>{message}</p>
 
-          {menuOpen && (
-            <div className="mt-3 flex flex-col gap-1.5 border-t border-[#172B25]/8 pt-2.5">
-              <button
-                type="button"
-                onClick={() =>
-                  handleAction("explore", {
-                    kind: "destination",
-                    localGemsOnly: true,
-                  })
-                }
-                className="flex min-h-[38px] w-full items-center gap-2 rounded-xl bg-[#EAF4EF] px-2.5 py-1.5 text-left text-xs font-semibold text-[#075B43] transition-colors hover:bg-[#D1FAE5]"
-              >
-                <Mountain className="h-3.5 w-3.5 shrink-0" />
-                Cari Hidden Gem Karst
-              </button>
-              <button
-                type="button"
-                onClick={() => handleAction("explore", { kind: "umkm" })}
-                className="flex min-h-[38px] w-full items-center gap-2 rounded-xl bg-[#FFF7ED] px-2.5 py-1.5 text-left text-xs font-semibold text-[#C2410C] transition-colors hover:bg-[#FFEDD5]"
-              >
-                <Store className="h-3.5 w-3.5 shrink-0" />
-                Jelajah UMKM Pangkep
-              </button>
-              <button
-                type="button"
-                onClick={() => handleAction("assistant")}
-                className="flex min-h-[38px] w-full items-center gap-2 rounded-xl bg-[#F5F5F0] px-2.5 py-1.5 text-left text-xs font-semibold text-[#172B25] transition-colors hover:bg-[#EAF4EF] hover:text-[#075B43]"
-              >
-                <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                Tanya Asisten Perjalanan
-              </button>
-            </div>
-          )}
+          <p className="pk-heading mt-2 text-[13px] leading-relaxed font-medium">
+            {message}
+          </p>
+
+          <div className="mt-3.5 grid grid-cols-1 gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                handleAction("explore", {
+                  kind: "destination",
+                  localGemsOnly: true,
+                })
+              }
+              className="pk-bubble-chip-ask inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3 text-xs font-bold transition-all active:scale-[0.99]"
+            >
+              <Mountain className="h-4 w-4 shrink-0" />
+              <span>Cari Hidden Gem Karst</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleAction("explore", { kind: "umkm" })}
+              className="pk-bubble-chip-umkm inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3 text-xs font-bold transition-all active:scale-[0.99]"
+            >
+              <Store className="h-4 w-4 shrink-0" />
+              <span>Jelajah UMKM Pangkep</span>
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Mascot Button: Udang Windu ber-Passapu */}
+      {/* Mascot badge: Udang Windu ber-Passapu dengan tas selempang penjelajah */}
       <button
         type="button"
         onClick={handleToggle}
         aria-label={
-          bubbleOpen && menuOpen
-            ? "Tutup menu Daeng Uda"
-            : "Buka panduan Daeng Uda"
+          bubbleOpen ? "Tutup panduan Daeng Uda" : "Buka panduan Daeng Uda"
         }
-        aria-expanded={bubbleOpen && menuOpen}
+        aria-expanded={bubbleOpen}
         title="Daeng Uda — Pemandu Pangkep"
-        className="uda-float group relative h-[72px] w-[72px] rounded-full bg-gradient-to-tr from-orange-500 via-amber-400 to-teal-500 p-[3px] shadow-[0_14px_30px_-10px_rgba(234,88,12,0.65)] transition-transform hover:scale-105 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#075B43] focus-visible:ring-offset-2"
+        className="pointer-events-auto relative h-[78px] w-[78px] rounded-full transition-transform duration-200 hover:scale-105 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--pk-bg)]"
       >
-        <span className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-[#0B3B2E]">
-          <svg
-            viewBox="0 0 120 120"
-            aria-hidden="true"
-            className="h-[62px] w-[62px] overflow-visible"
-          >
-            <defs>
-              <linearGradient id="udaPrawnGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#FB923C" />
-                <stop offset="50%" stopColor="#F97316" />
-                <stop offset="100%" stopColor="#EA580C" />
-              </linearGradient>
-              <linearGradient id="udaPassapuGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#881337" />
-                <stop offset="50%" stopColor="#BE123C" />
-                <stop offset="100%" stopColor="#881337" />
-              </linearGradient>
-            </defs>
+        <span
+          aria-hidden="true"
+          className="pk-uda-glow uda-float absolute -inset-2.5 rounded-full"
+        />
+        <span className="pk-uda-badge uda-float relative flex h-full w-full items-center justify-center rounded-full p-[3px]">
+          <span className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-[#06201B] shadow-[inset_0_2px_12px_rgba(0,0,0,0.5)]">
+            <svg
+              viewBox="0 0 120 120"
+              aria-hidden="true"
+              className="h-[68px] w-[68px] overflow-visible"
+            >
+              <defs>
+                <radialGradient id="udaHead" cx="36%" cy="28%" r="82%">
+                  <stop offset="0%" stopColor="#FFD8A8" />
+                  <stop offset="38%" stopColor="#FDBA74" />
+                  <stop offset="76%" stopColor="#FB923C" />
+                  <stop offset="100%" stopColor="#EA580C" />
+                </radialGradient>
+                <linearGradient id="udaBody" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#FDBA74" />
+                  <stop offset="55%" stopColor="#F97316" />
+                  <stop offset="100%" stopColor="#C2410C" />
+                </linearGradient>
+                <linearGradient id="udaPassapu" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#881337" />
+                  <stop offset="50%" stopColor="#BE123C" />
+                  <stop offset="100%" stopColor="#881337" />
+                </linearGradient>
+                <linearGradient id="udaBag" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#2DD4BF" />
+                  <stop offset="100%" stopColor="#0D9488" />
+                </linearGradient>
+              </defs>
 
-            {/* Antennae */}
-            <path
-              d="M45 38 Q 20 10, 8 25"
-              fill="none"
-              stroke="#FDBA74"
-              strokeWidth="3"
-              strokeLinecap="round"
-              className="uda-wave-left"
-              style={{ transformOrigin: "45px 38px" }}
-            />
-            <path
-              d="M75 38 Q 100 10, 112 25"
-              fill="none"
-              stroke="#FDBA74"
-              strokeWidth="3"
-              strokeLinecap="round"
-              className="uda-wave-right"
-              style={{ transformOrigin: "75px 38px" }}
-            />
+              {/* Antennae */}
+              <path
+                d="M47 39 Q 24 8, 8 24"
+                fill="none"
+                stroke="#FED7AA"
+                strokeWidth="2.6"
+                strokeLinecap="round"
+                className="uda-wave-left"
+                style={{ transformOrigin: "47px 39px" }}
+              />
+              <path
+                d="M73 39 Q 96 8, 112 24"
+                fill="none"
+                stroke="#FED7AA"
+                strokeWidth="2.6"
+                strokeLinecap="round"
+                className="uda-wave-right"
+                style={{ transformOrigin: "73px 39px" }}
+              />
+              <circle cx="8" cy="24" r="2.4" fill="#FDBA74" className="uda-wave-left" style={{ transformOrigin: "47px 39px" }} />
+              <circle cx="112" cy="24" r="2.4" fill="#FDBA74" className="uda-wave-right" style={{ transformOrigin: "73px 39px" }} />
 
-            {/* Tail */}
-            <path d="M48 92 L 36 108 L 60 102 L 84 108 L 72 92 Z" fill="#EA580C" />
+              {/* Tail fan */}
+              <path d="M49 94 L34 109 L58 104 L62 96 Z" fill="#EA580C" />
+              <path d="M71 94 L86 109 L62 104 L58 96 Z" fill="#F97316" />
+              <path d="M52 98 L40 106 M68 98 L80 106" stroke="#FED7AA" strokeWidth="1.4" strokeLinecap="round" opacity="0.6" />
 
-            {/* Body */}
-            <ellipse cx="60" cy="78" rx="22" ry="16" fill="url(#udaPrawnGrad)" />
-            <path d="M40 74 Q 60 80, 80 74" fill="none" stroke="#FED7AA" strokeWidth="2" opacity="0.7" />
-            <path d="M42 83 Q 60 89, 78 83" fill="none" stroke="#FED7AA" strokeWidth="2" opacity="0.7" />
+              {/* Little legs */}
+              <path d="M44 88 L38 94 M48 92 L44 98 M76 88 L82 94 M72 92 L76 98" stroke="#FB923C" strokeWidth="2.6" strokeLinecap="round" />
 
-            {/* Head */}
-            <circle cx="60" cy="52" r="24" fill="url(#udaPrawnGrad)" />
+              {/* Claws */}
+              <path
+                d="M37 67 Q 21 59, 25 47"
+                fill="none"
+                stroke="#FB923C"
+                strokeWidth="4.2"
+                strokeLinecap="round"
+                className="uda-wave-left"
+                style={{ transformOrigin: "37px 67px" }}
+              />
+              <path
+                d="M83 67 Q 99 59, 95 47"
+                fill="none"
+                stroke="#FB923C"
+                strokeWidth="4.2"
+                strokeLinecap="round"
+                className="uda-wave-right"
+                style={{ transformOrigin: "83px 67px" }}
+              />
 
-            {/* Passapu Bugis-Makassar */}
-            <path d="M35 42 Q 60 32, 85 42 L 83 33 Q 60 23, 37 33 Z" fill="url(#udaPassapuGrad)" />
-            <path d="M36 39 Q 60 29, 84 39" fill="none" stroke="#FACC15" strokeWidth="1.8" />
-            <polygon points="52,29 60,17 68,29" fill="#9F1239" stroke="#FACC15" strokeWidth="1.5" />
+              {/* Body */}
+              <ellipse cx="60" cy="82" rx="21" ry="15.5" fill="url(#udaBody)" />
+              <path d="M41 78 Q 60 84, 79 78" fill="none" stroke="#FFEDD5" strokeWidth="1.8" opacity="0.65" />
+              <path d="M43 87 Q 60 93, 77 87" fill="none" stroke="#FFEDD5" strokeWidth="1.8" opacity="0.55" />
 
-            {/* Eyes */}
-            <g className="uda-blink" style={{ transformOrigin: "60px 52px" }}>
-              <circle cx="50" cy="51" r="6" fill="#FFFFFF" />
-              <circle cx="51" cy="51" r="3.2" fill="#0F172A" />
-              <circle cx="52" cy="49.5" r="1.2" fill="#FFFFFF" />
-              <circle cx="70" cy="51" r="6" fill="#FFFFFF" />
-              <circle cx="69" cy="51" r="3.2" fill="#0F172A" />
-              <circle cx="70" cy="49.5" r="1.2" fill="#FFFFFF" />
-            </g>
+              {/* Explorer sling strap + mini bag */}
+              <path
+                d="M80 62 Q 68 76, 53 86"
+                fill="none"
+                stroke="#0D9488"
+                strokeWidth="3.4"
+                strokeLinecap="round"
+              />
+              <path
+                d="M80 62 Q 68 76, 53 86"
+                fill="none"
+                stroke="#99F6E4"
+                strokeWidth="0.9"
+                strokeLinecap="round"
+                strokeDasharray="2 3"
+                opacity="0.8"
+              />
+              <rect x="37" y="82" width="20" height="15" rx="4.5" fill="url(#udaBag)" stroke="#99F6E4" strokeWidth="1" />
+              <path d="M37.5 87 Q 47 91, 56.5 87" fill="none" stroke="#0F766E" strokeWidth="1.6" opacity="0.85" />
+              <circle cx="47" cy="89.5" r="1.8" fill="#FBBF24" stroke="#78350F" strokeWidth="0.6" />
 
-            {/* Cheeks & smile */}
-            <ellipse cx="43" cy="57" rx="3.5" ry="2" fill="#FDA4AF" opacity="0.75" />
-            <ellipse cx="77" cy="57" rx="3.5" ry="2" fill="#FDA4AF" opacity="0.75" />
-            <path
-              d="M54 59 Q 60 65, 66 59"
-              fill="none"
-              stroke="#7C2D12"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-            />
+              {/* Head */}
+              <circle cx="60" cy="53" r="23" fill="url(#udaHead)" />
+              <ellipse cx="50" cy="39" rx="7" ry="3.2" fill="#FFFFFF" opacity="0.22" transform="rotate(-24 50 39)" />
 
-            {/* Claws */}
-            <path
-              d="M36 68 Q 22 60, 26 50"
-              fill="none"
-              stroke="#FB923C"
-              strokeWidth="4"
-              strokeLinecap="round"
-              className="uda-wave-left"
-              style={{ transformOrigin: "36px 68px" }}
-            />
-            <path
-              d="M84 68 Q 98 60, 94 50"
-              fill="none"
-              stroke="#FB923C"
-              strokeWidth="4"
-              strokeLinecap="round"
-              className="uda-wave-right"
-              style={{ transformOrigin: "84px 68px" }}
-            />
-          </svg>
+              {/* Passapu Bugis-Makassar */}
+              <path d="M37 43 Q 60 33, 83 43 L 81 32.5 Q 60 22, 39 32.5 Z" fill="url(#udaPassapu)" stroke="#FACC15" strokeWidth="1.2" />
+              <path d="M38 39.5 Q 60 29.5, 82 39.5" fill="none" stroke="#FDE68A" strokeWidth="1.5" opacity="0.9" />
+              <path d="M41 36.4 L45 34.6 L49 35.8 L53 33.2 L57 34.4 L60 31.6 L63 34.4 L67 33.2 L71 35.8 L75 34.6 L79 36.4" fill="none" stroke="#FACC15" strokeWidth="1" opacity="0.85" />
+              <polygon points="52,29.5 60,16 68,29.5" fill="#9F1239" stroke="#FACC15" strokeWidth="1.5" strokeLinejoin="round" />
+              <circle cx="60" cy="24.5" r="1.6" fill="#FDE68A" />
 
-          <span className="absolute inset-x-0 bottom-0 bg-[#075B43]/95 py-0.5 text-center text-[8px] font-extrabold tracking-wider text-white uppercase">
-            Daeng Uda
+              {/* Eyes */}
+              <g className="uda-blink" style={{ transformOrigin: "60px 53px" }}>
+                <circle cx="50" cy="51.5" r="6.2" fill="#FFFFFF" />
+                <circle cx="51" cy="51.8" r="3.3" fill="#1E1B4B" />
+                <circle cx="52.2" cy="50.2" r="1.25" fill="#FFFFFF" />
+                <circle cx="70" cy="51.5" r="6.2" fill="#FFFFFF" />
+                <circle cx="69" cy="51.8" r="3.3" fill="#1E1B4B" />
+                <circle cx="70.2" cy="50.2" r="1.25" fill="#FFFFFF" />
+              </g>
+
+              {/* Cheeks & smile */}
+              <ellipse cx="42.5" cy="58" rx="3.6" ry="2.1" fill="#FDA4AF" opacity="0.8" />
+              <ellipse cx="77.5" cy="58" rx="3.6" ry="2.1" fill="#FDA4AF" opacity="0.8" />
+              <path
+                d="M54 59.5 Q 60 66, 66 59.5"
+                fill="none"
+                stroke="#7C2D12"
+                strokeWidth="2.6"
+                strokeLinecap="round"
+              />
+            </svg>
           </span>
         </span>
-        <span className="absolute top-0.5 right-0.5 h-3.5 w-3.5 rounded-full border-2 border-white bg-emerald-400" />
+
+        <span className="absolute top-0.5 right-0.5 h-3.5 w-3.5 rounded-full border-2 border-[#06201B] bg-[#34D399]" />
+        <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full border border-white/15 bg-[#0B1120]/95 px-2.5 py-0.5 text-[8px] font-extrabold tracking-[0.14em] whitespace-nowrap text-white uppercase shadow-lg">
+          Daeng Uda
+        </span>
       </button>
     </div>
   );

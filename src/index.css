@@ -10,13 +10,67 @@
     --surface-white: #FFFFFF;
     --text-dark: #172B25;
     --text-muted: #64748B;
+
+    /* PangkepHub dark navy (default) */
+    --pk-bg: #0B1120;
+    --pk-heading: #F8FAFC;
+    --pk-text: #E2E8F0;
+    --pk-muted: #94A3B8;
+    --pk-teal-ink: #2DD4BF;
+    --pk-coral-ink: #FDBA74;
+    --pk-sky-ink: #7DD3FC;
+    --pk-amber-ink: #FCD34D;
+    --pk-panel: rgba(255, 255, 255, 0.045);
+    --pk-panel-hover: rgba(255, 255, 255, 0.075);
+    --pk-border: rgba(255, 255, 255, 0.09);
+    --pk-border-strong: rgba(255, 255, 255, 0.16);
+    --pk-header-bg: rgba(11, 17, 32, 0.72);
+    --pk-footer-bg: rgba(8, 13, 25, 0.55);
+    --pk-bubble-bg: rgba(11, 17, 32, 0.9);
+    --pk-field-bg: rgba(255, 255, 255, 0.06);
+    --pk-field-bg-focus: rgba(255, 255, 255, 0.09);
+    --pk-chip-bg: rgba(255, 255, 255, 0.07);
+    --pk-card-shadow: 0 20px 50px -30px rgba(2, 6, 23, 0.9);
+    --pk-ambient-teal: rgba(13, 148, 136, 0.24);
+    --pk-ambient-coral: rgba(249, 115, 22, 0.13);
+    --pk-ambient-sky: rgba(56, 189, 248, 0.08);
+  }
+
+  :root[data-theme="light"] {
+    --pk-bg: #EEF4F6;
+    --pk-heading: #0B1120;
+    --pk-text: #1E293B;
+    --pk-muted: #5B6B82;
+    --pk-teal-ink: #0F766E;
+    --pk-coral-ink: #C2410C;
+    --pk-sky-ink: #0369A1;
+    --pk-amber-ink: #B45309;
+    --pk-panel: rgba(255, 255, 255, 0.72);
+    --pk-panel-hover: rgba(255, 255, 255, 0.94);
+    --pk-border: rgba(11, 17, 32, 0.08);
+    --pk-border-strong: rgba(11, 17, 32, 0.14);
+    --pk-header-bg: rgba(255, 255, 255, 0.74);
+    --pk-footer-bg: rgba(255, 255, 255, 0.55);
+    --pk-bubble-bg: rgba(255, 255, 255, 0.94);
+    --pk-field-bg: rgba(255, 255, 255, 0.72);
+    --pk-field-bg-focus: #FFFFFF;
+    --pk-chip-bg: rgba(11, 17, 32, 0.05);
+    --pk-card-shadow: 0 24px 50px -34px rgba(15, 23, 42, 0.32);
+    --pk-ambient-teal: rgba(13, 148, 136, 0.15);
+    --pk-ambient-coral: rgba(249, 115, 22, 0.13);
+    --pk-ambient-sky: rgba(56, 189, 248, 0.12);
   }
 
   html {
     font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-    color: #172B25;
-    background-color: #FAFAFC;
+    color: var(--pk-text);
+    background-color: var(--pk-bg);
     scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: transparent;
+    color: var(--pk-text);
   }
 
   h1, h2, h3, h4 {
@@ -65,6 +119,337 @@
   z-index: 1;
 }
 
+/* =========================================================
+   PangkepHub — Bumi Tiga Dimensi shell & dashboard theme
+   ========================================================= */
+
+.pk-app {
+  background-color: var(--pk-bg);
+  background-image:
+    radial-gradient(1100px 620px at 6% -8%, var(--pk-ambient-teal), transparent 62%),
+    radial-gradient(900px 560px at 98% 4%, var(--pk-ambient-coral), transparent 58%),
+    radial-gradient(900px 700px at 55% 108%, var(--pk-ambient-sky), transparent 62%);
+  color: var(--pk-text);
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+.pk-header {
+  background: var(--pk-header-bg);
+  border-bottom: 1px solid var(--pk-border);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+}
+
+.pk-footer {
+  border-top: 1px solid var(--pk-border);
+  background: var(--pk-footer-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.pk-bottomnav {
+  background: var(--pk-header-bg);
+  border-top: 1px solid var(--pk-border);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+}
+
+.pk-heading {
+  color: var(--pk-heading);
+}
+
+.pk-muted {
+  color: var(--pk-muted);
+}
+
+.pk-divider {
+  border-color: var(--pk-border);
+}
+
+.pk-brand-accent {
+  color: var(--pk-teal-ink);
+}
+
+.pk-logo-mark {
+  background: linear-gradient(140deg, #F97316 0%, #EA580C 24%, #0D9488 68%, #115E59 100%);
+  box-shadow: 0 12px 26px -12px rgba(13, 148, 136, 0.95);
+}
+
+.pk-glass {
+  background: var(--pk-panel);
+  border: 1px solid var(--pk-border);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: var(--pk-card-shadow);
+}
+
+.pk-card {
+  background: var(--pk-panel);
+  border: 1px solid var(--pk-border);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: var(--pk-card-shadow);
+  transition:
+    transform 0.3s ease,
+    border-color 0.3s ease,
+    background-color 0.3s ease,
+    box-shadow 0.3s ease;
+}
+
+.pk-card:hover {
+  background: var(--pk-panel-hover);
+  border-color: rgba(20, 184, 166, 0.38);
+  box-shadow: 0 28px 60px -32px rgba(13, 148, 136, 0.5);
+}
+
+.pk-hero {
+  box-shadow: 0 34px 90px -44px rgba(2, 6, 23, 0.95);
+}
+
+.pk-search-input {
+  background: var(--pk-field-bg);
+  border: 1px solid var(--pk-border);
+  color: var(--pk-heading);
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+.pk-search-input::placeholder {
+  color: var(--pk-muted);
+  opacity: 0.9;
+}
+
+.pk-search-input:focus {
+  border-color: rgba(20, 184, 166, 0.55);
+  background: var(--pk-field-bg-focus);
+  box-shadow: 0 0 0 4px rgba(13, 148, 136, 0.16);
+}
+
+.pk-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.pk-icon-btn {
+  background: var(--pk-field-bg);
+  border: 1px solid var(--pk-border);
+  color: var(--pk-heading);
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+}
+
+.pk-icon-btn:hover {
+  border-color: rgba(20, 184, 166, 0.5);
+  color: var(--pk-teal-ink);
+  background: var(--pk-field-bg-focus);
+}
+
+.pk-avatar {
+  background: linear-gradient(135deg, #F97316 0%, #EA580C 30%, #0D9488 100%);
+  color: #FFFFFF;
+  border: 1px solid rgba(45, 212, 191, 0.45);
+  box-shadow: 0 10px 22px -10px rgba(13, 148, 136, 0.85);
+  transition: transform 0.2s ease, filter 0.2s ease;
+}
+
+.pk-avatar:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.pk-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 9999px;
+  padding: 4px 10px;
+  font-size: 10px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.pk-chip-teal {
+  color: var(--pk-teal-ink);
+  background: rgba(13, 148, 136, 0.14);
+}
+
+.pk-chip-coral {
+  color: var(--pk-coral-ink);
+  background: rgba(249, 115, 22, 0.14);
+}
+
+.pk-chip-sky {
+  color: var(--pk-sky-ink);
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.pk-chip-amber {
+  color: var(--pk-amber-ink);
+  background: rgba(251, 191, 36, 0.15);
+}
+
+.pk-tone-teal {
+  background: rgba(13, 148, 136, 0.16);
+  color: var(--pk-teal-ink);
+}
+
+.pk-tone-coral {
+  background: rgba(249, 115, 22, 0.15);
+  color: var(--pk-coral-ink);
+}
+
+.pk-tone-sky {
+  background: rgba(56, 189, 248, 0.15);
+  color: var(--pk-sky-ink);
+}
+
+.pk-tone-amber {
+  background: rgba(251, 191, 36, 0.16);
+  color: var(--pk-amber-ink);
+}
+
+.pk-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--pk-teal-ink);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.pk-action-ask {
+  background: rgba(13, 148, 136, 0.13);
+  border: 1px solid rgba(20, 184, 166, 0.28);
+  color: var(--pk-teal-ink);
+}
+
+.pk-action-ask:hover {
+  background: #0D9488;
+  border-color: #0D9488;
+  color: #FFFFFF;
+  box-shadow: 0 16px 32px -16px rgba(13, 148, 136, 0.9);
+}
+
+.pk-action-order {
+  background: linear-gradient(135deg, #F97316 0%, #EA580C 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #FFFFFF;
+  box-shadow: 0 16px 32px -16px rgba(249, 115, 22, 0.9);
+}
+
+.pk-action-order:hover {
+  filter: brightness(1.07);
+}
+
+/* Floating mascot bubble + badge */
+.pk-bubble {
+  background: var(--pk-bubble-bg);
+  border: 1px solid var(--pk-border-strong);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  box-shadow: 0 26px 60px -24px rgba(2, 6, 23, 0.7);
+  color: var(--pk-text);
+}
+
+.pk-bubble-chip-ask {
+  background: rgba(13, 148, 136, 0.14);
+  border: 1px solid rgba(20, 184, 166, 0.3);
+  color: var(--pk-teal-ink);
+  text-align: left;
+}
+
+.pk-bubble-chip-ask:hover {
+  background: #0D9488;
+  border-color: #0D9488;
+  color: #FFFFFF;
+}
+
+.pk-bubble-chip-umkm {
+  background: rgba(249, 115, 22, 0.13);
+  border: 1px solid rgba(249, 115, 22, 0.3);
+  color: var(--pk-coral-ink);
+  text-align: left;
+}
+
+.pk-bubble-chip-umkm:hover {
+  background: #F97316;
+  border-color: #F97316;
+  color: #FFFFFF;
+}
+
+.pk-uda-badge {
+  background: conic-gradient(from 210deg, #F97316, #FB923C, #FACC15, #14B8A6, #0D9488, #F97316);
+  box-shadow:
+    0 18px 40px -12px rgba(249, 115, 22, 0.6),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+.pk-uda-glow {
+  background: linear-gradient(135deg, #F97316 0%, #FB923C 40%, #14B8A6 100%);
+  filter: blur(16px);
+  opacity: 0.5;
+}
+
+/* Existing feature pages keep a clean light content canvas in both themes */
+.pk-paper {
+  background: #FAFAFC;
+  color: #172B25;
+  border: 1px solid var(--pk-border);
+  box-shadow: 0 30px 80px -50px rgba(2, 6, 23, 0.65);
+}
+
+/* =========================================================
+   Motion
+   ========================================================= */
+
+@keyframes pkSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.pk-slide-in {
+  animation: pkSlideIn 0.55s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+@keyframes pkFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.pk-fade-in {
+  animation: pkFadeIn 0.35s ease-out both;
+}
+
+@keyframes pkBubbleIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.pk-bubble-in {
+  animation: pkBubbleIn 0.28s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  transform-origin: bottom right;
+}
+
 /* Mascot Daeng Uda animations */
 @keyframes udaFloat {
   0%, 100% { transform: translateY(0); }
@@ -87,7 +472,7 @@
 }
 
 .uda-float {
-  animation: udaFloat 3.2s ease-in-out infinite;
+  animation: udaFloat 3.4s ease-in-out infinite;
 }
 
 .uda-wave-left {
@@ -99,7 +484,7 @@
 }
 
 .uda-blink {
-  animation: udaBlink 4s infinite;
+  animation: udaBlink 4.2s infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

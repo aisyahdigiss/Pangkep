@@ -1893,6 +1893,27 @@ ${storiesText}`,
   });
 
   // Mitra UMKM product management
+  app.get("/api/umkm/:id", async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const db = getDb();
+      const found = await db.execute({
+        sql: "SELECT * FROM umkm_profiles WHERE id = ?",
+        args: [id],
+      });
+      const profile = mapUmkmProfile(found.rows[0] as Record<string, unknown> | undefined);
+      if (!profile) {
+        res.status(404).json({ error: "Toko UMKM tidak ditemukan." });
+        return;
+      }
+      const products = await getProductsForStore(id);
+      res.json({ store: { ...profile, products } });
+    } catch (err) {
+      logServerError("UMKM detail error:", err);
+      res.status(500).json({ error: "Gagal memuat detail toko UMKM." });
+    }
+  });
+
   app.get("/api/umkm/mine", requireAuth, async (req: AuthedRequest, res) => {
     try {
       const profile = await getUmkmProfileForUser(req.auth!.userId);

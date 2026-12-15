@@ -206,7 +206,10 @@ export const api = {
   getAdminUmkmPartners: () =>
     apiFetch<{
       partners: Array<UmkmProfile & { owner_email: string; product_count: number }>;
-    }>("/api/admin/umkm"),
+    }>("/api/admin/umkm", { useAdminToken: true }),
+
+  getUmkmStore: (id: number) =>
+    apiFetch<{ store: UmkmStore | null }>(`/api/umkm/${id}`),
 
   updateUmkmStatus: (id: number, status: "approved" | "pending" | "inactive") =>
     apiFetch<{ message: string }>(`/api/admin/umkm/${id}`, {

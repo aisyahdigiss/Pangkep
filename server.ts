@@ -7,10 +7,13 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { GoogleGenAI, Type } from "@google/genai";
 import {
+  applyTursoConfig,
   getDb,
+  getTursoConfigStatus,
   hashPassword,
   initializeDatabase,
   isUsingRemoteTurso,
+  testTursoConnection,
   verifyPassword,
 } from "./server/db.ts";
 import { buildSmartItinerary, type PlaceRow } from "./server/itinerary.ts";
@@ -181,6 +184,73 @@ function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
   next();
 }
 
+function isLocalRequest(req: Request): boolean {
+  const host = String(req.headers.host || "").toLowerCase();
+  const remote = String(req.socket.remoteAddress || "").toLowerCase();
+  const localHosts = ["127.0.0.1", "localhost", "[::1]", "::1"];
+  const hostname = host.startsWith("[")
+    ? host.slice(0, host.indexOf("]") + 1)
+    : host.split(":")[0];
+  return (
+    localHosts.includes(hostname) &&
+    (localHosts.includes(remote) || remote.startsWith("::ffff:127."))
+  );
+}
+
+function normalizeTursoUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const url = value.trim();
+  if (!url || url.length > 500 || /\s/.test(url)) return null;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "libsql:" || parsed.protocol === "https:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeTursoToken(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const token = value.trim();
+  return token && token.length <= 4096 && !/\s/.test(token) ? token : null;
+}
+
+function escapeEnvValue(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r/g, "").replace(/\n/g, "");
+}
+
+function upsertEnvFile(updates: Record<string, string>): void {
+  const envPath = path.resolve(__dirname, ".env");
+  const existing = fs.existsSync(envPath) ? fs.readFileSync(envPath, "utf8") : "";
+  const lines = existing.split(/\r?\n/);
+  const seen = new Set<string>();
+  const nextLines = lines.filter((line) => {
+    const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/);
+    if (!match || !(match[1] in updates)) return true;
+    seen.add(match[1]);
+    return false;
+  });
+  for (const [key, value] of Object.entries(updates)) {
+    nextLines.push(`${key}="${escapeEnvValue(value)}"`);
+    seen.add(key);
+  }
+  void seen;
+  const content = `${nextLines.join("\n").replace(/\n+$/, "")}\n`;
+  fs.writeFileSync(envPath, content, { encoding: "utf8", mode: 0o600 });
+}
+
+function removeEnvKeys(keys: string[]): void {
+  const envPath = path.resolve(__dirname, ".env");
+  if (!fs.existsSync(envPath)) return;
+  const existing = fs.readFileSync(envPath, "utf8");
+  const nextLines = existing.split(/\r?\n/).filter((line) => {
+    const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/);
+    return !match || !keys.includes(match[1]);
+  });
+  const content = `${nextLines.join("\n").replace(/\n+$/, "")}\n`;
+  fs.writeFileSync(envPath, content, { encoding: "utf8", mode: 0o600 });
+}
+
 function sanitizeSlug(input: string): string {
   return (
     input
@@ -336,6 +406,103 @@ export async function createApp() {
 
   const app = express();
   app.use(express.json({ limit: "8mb" }));
+
+  // Local-only Turso setup form (never enabled on Vercel/production hosts)
+  const localTursoSetupEnabled = !process.env.VERCEL && process.env.NODE_ENV !== "production";
+  if (localTursoSetupEnabled) {
+    app.get("/setup-turso", (req, res) => {
+      if (!isLocalRequest(req)) {
+        res.status(403).send("Halaman setup ini hanya dapat dibuka dari localhost.");
+        return;
+      }
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("X-Robots-Tag", "noindex, nofollow");
+      res.sendFile(path.resolve(__dirname, "server", "turso-setup.html"));
+    });
+
+    app.get("/api/local/turso-config", (req, res) => {
+      if (!isLocalRequest(req)) {
+        res.status(403).json({ error: "Endpoint ini hanya dapat diakses dari localhost." });
+        return;
+      }
+      res.setHeader("Cache-Control", "no-store");
+      res.json(getTursoConfigStatus());
+    });
+
+    app.post("/api/local/turso-config", async (req, res) => {
+      if (!isLocalRequest(req)) {
+        res.status(403).json({ error: "Endpoint ini hanya dapat diakses dari localhost." });
+        return;
+      }
+      const databaseUrl = normalizeTursoUrl(req.body?.databaseUrl);
+      const authToken = normalizeTursoToken(req.body?.authToken);
+      if (!databaseUrl) {
+        res.status(400).json({
+          error: "URL Turso tidak valid. Gunakan URL libsql://... atau https://... dari Turso.",
+        });
+        return;
+      }
+      if (!authToken) {
+        res.status(400).json({ error: "Token Turso wajib diisi dan tidak boleh berisi spasi." });
+        return;
+      }
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(databaseUrl);
+      } catch {
+        res.status(400).json({ error: "URL Turso tidak valid." });
+        return;
+      }
+      if (!parsedUrl.hostname) {
+        res.status(400).json({ error: "URL Turso harus memiliki hostname." });
+        return;
+      }
+      try {
+        await testTursoConnection(databaseUrl, authToken);
+      } catch {
+        res.status(400).json({
+          error: "Koneksi Turso gagal. Periksa kembali URL dan token Anda, lalu coba lagi.",
+        });
+        return;
+      }
+      try {
+        upsertEnvFile({
+          TURSO_DATABASE_URL: databaseUrl,
+          TURSO_AUTH_TOKEN: authToken,
+        });
+      } catch {
+        res.status(500).json({ error: "Gagal menyimpan konfigurasi ke file .env lokal." });
+        return;
+      }
+      applyTursoConfig(databaseUrl, authToken);
+      try {
+        await initializeDatabase();
+      } catch {
+        // The connection test already passed; keep the saved config for retry on next start.
+      }
+      res.setHeader("Cache-Control", "no-store");
+      res.status(201).json({
+        configured: true,
+        hasToken: true,
+        message: "Turso berhasil diuji, disimpan ke .env lokal, dan langsung dipakai server.",
+      });
+    });
+
+    app.delete("/api/local/turso-config", (req, res) => {
+      if (!isLocalRequest(req)) {
+        res.status(403).json({ error: "Endpoint ini hanya dapat diakses dari localhost." });
+        return;
+      }
+      try {
+        removeEnvKeys(["TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN"]);
+      } catch {
+        res.status(500).json({ error: "Gagal menghapus konfigurasi dari file .env lokal." });
+        return;
+      }
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ configured: false, hasToken: false });
+    });
+  }
 
   // Health
   app.get("/api/health", (_req, res) => {

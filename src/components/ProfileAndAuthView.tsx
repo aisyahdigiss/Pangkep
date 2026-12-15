@@ -91,7 +91,6 @@ const REGION_TO_CODE = DISTRICT_NAME_TO_CODE;
 const PRODUCT_FALLBACK = "/src/assets/images/pangkep_umkm_dange_craft_1797221896093.jpg";
 
 const DEMO_ACCOUNTS = [
-  { role: "Admin", email: "admin@explorepangkep.id", password: "admin123" },
   { role: "Mitra UMKM", email: "umkm@explorepangkep.id", password: "umkm123" },
   { role: "Pembeli", email: "pembeli@explorepangkep.id", password: "pembeli123" },
 ];
@@ -377,8 +376,7 @@ export function ProfileAndAuthView({
                 ))}
               </div>
               <p className="mt-2 text-[10px] text-[#047857]/80">
-                admin@explorepangkep.id / admin123 · umkm@explorepangkep.id / umkm123 ·
-                pembeli@explorepangkep.id / pembeli123
+                umkm@explorepangkep.id / umkm123 · pembeli@explorepangkep.id / pembeli123
               </p>
             </div>
           )}

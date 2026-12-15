@@ -16,6 +16,7 @@ import {
   PlusCircle,
   Route,
   Search,
+  Shield,
   Sparkles,
   Sun,
   Twitter,
@@ -24,7 +25,7 @@ import {
   XCircle,
   Youtube,
 } from "lucide-react";
-import { api, getAuthToken, setAuthToken } from "./api";
+import { api, getAdminToken, getAuthToken, setAuthToken } from "./api";
 import { AboutPangkepView } from "./components/AboutPangkepView";
 import { AdminDashboardView } from "./components/AdminDashboardView";
 import { AssistantView } from "./components/AssistantView";
@@ -819,14 +820,32 @@ export default function App() {
 
             {page === "help" && <HelpCenterView onNavigate={navigate} />}
 
-            {page === "admin" && (
-              <AdminDashboardView
-                user={user}
-                categories={categories}
-                onRefreshPublicData={loadPublicData}
-                onNotify={notify}
-              />
-            )}
+            {page === "admin" &&
+              (user?.role === "admin" || getAdminToken() ? (
+                <AdminDashboardView
+                  user={user}
+                  categories={categories}
+                  onRefreshPublicData={loadPublicData}
+                  onNotify={notify}
+                />
+              ) : (
+                <section className="mx-auto max-w-lg rounded-3xl border border-[#172B25]/8 bg-white p-8 text-center shadow-sm">
+                  <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#064E3B] text-white">
+                    <Shield className="h-7 w-7" />
+                  </span>
+                  <h1 className="mt-4 text-2xl font-extrabold text-[#172B25]">Akses Khusus Admin</h1>
+                  <p className="mt-2 text-sm leading-relaxed text-[#64748B]">
+                    Halaman ini hanya bisa dibuka oleh akun admin ExplorePangkep. Silakan masuk dengan akun admin terlebih dahulu.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => navigate("profile")}
+                    className="mt-5 inline-flex min-h-[46px] items-center justify-center rounded-xl bg-[#047857] px-6 text-sm font-bold text-white hover:bg-[#064E3B]"
+                  >
+                    Masuk sebagai Admin
+                  </button>
+                </section>
+              ))}
           </>
         )}
         </div>
@@ -910,9 +929,11 @@ export default function App() {
             <button type="button" onClick={() => navigate("help")} className="hover:text-[var(--pk-teal-ink)]">
               Pusat Bantuan
             </button>
-            <button type="button" onClick={() => navigate("admin")} className="hover:text-[var(--pk-teal-ink)]">
-              Admin
-            </button>
+            {user?.role === "admin" && (
+              <button type="button" onClick={() => navigate("admin")} className="hover:text-[var(--pk-teal-ink)]">
+                Admin
+              </button>
+            )}
           </div>
         </div>
       </footer>

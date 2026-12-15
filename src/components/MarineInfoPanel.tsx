@@ -12,7 +12,8 @@ import {
   Wind,
   X,
 } from "lucide-react";
-import { getMarineWeather, weatherLabel, windDirectionLabel, type MarineWeather } from "../lib/marineWeather";
+import { getMarineWeather, waveSafety, weatherLabel, windDirectionLabel, type MarineWeather } from "../lib/marineWeather";
+import { DEFAULT_SEA_POINT_ID } from "../lib/marineWeather";
 
 interface MarineInfoPanelProps {
   open: boolean;
@@ -71,8 +72,8 @@ export function MarineInfoPanel({ open, onClose }: MarineInfoPanelProps) {
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    setLoading(true);
-    getMarineWeather().then((w) => {
+          setLoading(true);
+    getMarineWeather(DEFAULT_SEA_POINT_ID).then((w) => {
       if (cancelled) return;
       setWeather(w);
       setLoading(false);
@@ -112,14 +113,11 @@ export function MarineInfoPanel({ open, onClose }: MarineInfoPanelProps) {
     weather?.waveHeightM != null
       ? `${weather.waveHeightM.toFixed(1)} m`
       : "Tenang — data gelombang belum tersedia di titik ini";
+  const safety = waveSafety(weather?.waveHeightM ?? null);
   const waveAdvice =
-    weather?.waveHeightM == null
+    !safety
       ? "Konfirmasi kondisi laut ke nakhoda sebelum berangkat."
-      : weather.waveHeightM >= 2
-        ? "Gelombang tinggi — tunda pelayaran ke pulau jauh."
-        : weather.waveHeightM >= 1.25
-          ? "Laut agak bergelombang — berhati-hatilah di perjalanan."
-          : "Laut relatif tenang, aman untuk pelayaran pulau dekat.";
+      : safety.advice;
 
   return (
     <div
@@ -196,7 +194,7 @@ export function MarineInfoPanel({ open, onClose }: MarineInfoPanelProps) {
                         <Wind className="h-3 w-3" /> Angin
                       </p>
                       <p className="mt-1 text-lg font-extrabold text-[#172B25] tabular-nums">
-                        {weather.windSpeedKmh != null ? `${Math.round(weather.windSpeedKmh)} km/jam` : "-"}
+                        {weather.windSpeedKn != null ? `${Math.round(weather.windSpeedKn)} knot` : "-"}
                       </p>
                       <p className="flex items-center gap-1 text-[11px] text-[#64748B]">
                         dari {windDirectionLabel(weather.windDirectionDeg)}

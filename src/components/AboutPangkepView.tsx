@@ -74,6 +74,12 @@ interface DistrictProfile {
   category: RegionCategory;
   commodities: string[];
   summary: string;
+  /** Koordinat ibu kota kecamatan untuk suhu live & UMKM terdekat. */
+  lat: number;
+  lng: number;
+  /** Foto khas kecamatan (object-cover, fallback ke foto laut bila gagal). */
+  photo: string;
+  photoAlt: string;
 }
 
 interface District extends Omit<DistrictProfile, "fallbackName"> {
@@ -100,6 +106,7 @@ interface FunFact {
 
 // Profil lokal per kode resmi Kemendagri (kode kabupaten 73.10 = Pangkep).
 // Nama kecamatan resmi diambil dari wilayah.id saat data tersedia.
+// Foto, koordinat & ringkasan per kecamatan untuk kartu interaktif + suhu live.
 const DISTRICT_PROFILES: DistrictProfile[] = [
   {
     code: "73.10.04",
@@ -107,6 +114,10 @@ const DISTRICT_PROFILES: DistrictProfile[] = [
     category: "daratan",
     commodities: ["Padi sawah", "Ikan bandeng", "Udang vaname", "Olahan bandeng tanpa tulang"],
     summary: "Pusat perdagangan & pengolahan hasil tambak.",
+    lat: -4.839,
+    lng: 119.5534,
+    photo: bandengSrc,
+    photoAlt: "Tambak bandeng Pangkajene saat matahari terbenam",
   },
   {
     code: "73.10.10",
@@ -115,6 +126,10 @@ const DISTRICT_PROFILES: DistrictProfile[] = [
     category: "daratan",
     commodities: ["Padi sawah", "Palawija (jagung, kacang tanah)", "Batu marmer", "Batu kapur karst"],
     summary: "Lumbung padi daratan & potensi tambang marmer.",
+    lat: -4.8314,
+    lng: 119.5745,
+    photo: leangLonrongSrc,
+    photoAlt: "Menara karst Leang Lonrong Minasatene",
   },
   {
     code: "73.10.06",
@@ -122,6 +137,10 @@ const DISTRICT_PROFILES: DistrictProfile[] = [
     category: "daratan",
     commodities: ["Padi sawah", "Jeruk Pamelo", "Batu kapur & tanah liat (industri semen)", "Bandeng", "Udang"],
     summary: "Sentra industri mineral & perikanan pesisir.",
+    lat: -4.8106,
+    lng: 119.5427,
+    photo: mangroveSrc,
+    photoAlt: "Hutan mangrove Dewi Biringkassi Bungoro",
   },
   {
     code: "73.10.07",
@@ -129,6 +148,10 @@ const DISTRICT_PROFILES: DistrictProfile[] = [
     category: "daratan",
     commodities: ["Padi sawah", "Jeruk Pamelo", "Ikan bandeng", "Udang", "Rumput laut", "Garam rakyat"],
     summary: "Sentra utama Jeruk Pamelo & garam pesisir.",
+    lat: -4.776,
+    lng: 119.5434,
+    photo: sunsetTambakSrc,
+    photoAlt: "Dermaga Maccini Baji dan tambak Labakkang saat senja",
   },
   {
     code: "73.10.08",
@@ -137,6 +160,10 @@ const DISTRICT_PROFILES: DistrictProfile[] = [
     category: "daratan",
     commodities: ["Jeruk Pamelo (ikon utama)", "Padi sawah", "Ikan bandeng", "Udang", "Kepiting bakau", "Rumput laut"],
     summary: "Sentra perkebunan Jeruk Pamelo paling terkenal.",
+    lat: -4.6995,
+    lng: 119.5521,
+    photo: taboTaboSrc,
+    photoAlt: "Perbukitan hijau Ma'rang dekat bendungan",
   },
   {
     code: "73.10.09",
@@ -144,6 +171,10 @@ const DISTRICT_PROFILES: DistrictProfile[] = [
     category: "daratan",
     commodities: ["Padi sawah", "Palawija", "Ikan bandeng", "Udang", "Kepiting", "Garam rakyat"],
     summary: "Lumbung padi wilayah utara & lahan penggaraman luas.",
+    lat: -4.6425,
+    lng: 119.5833,
+    photo: telagaBiruSrc,
+    photoAlt: "Telaga Biru Palleo Segeri di antara perbukitan",
   },
   {
     code: "73.10.11",
@@ -151,6 +182,10 @@ const DISTRICT_PROFILES: DistrictProfile[] = [
     category: "daratan",
     commodities: ["Padi sawah", "Jagung", "Kacang-kacangan", "Ikan bandeng", "Udang", "Ikan tangkap pesisir"],
     summary: "Wilayah perbatasan utara dengan produktivitas padi & perikanan kuat.",
+    lat: -4.5879,
+    lng: 119.5985,
+    photo: marineFallbackSrc,
+    photoAlt: "Pesisir Mandalle dengan perahu nelayan",
   },
   {
     code: "73.10.05",
@@ -158,6 +193,10 @@ const DISTRICT_PROFILES: DistrictProfile[] = [
     category: "pegunungan",
     commodities: ["Padi ladang/terasering", "Jagung", "Kacang tanah", "Kemiri", "Gula aren", "Batu kapur & marmer"],
     summary: "Kawasan karst pegunungan & perkebunan lahan kering.",
+    lat: -4.9169,
+    lng: 119.6932,
+    photo: danauHijauSrc,
+    photoAlt: "Danau Hijau Balocci di kaki pegunungan karst",
   },
   {
     code: "73.10.12",
@@ -165,6 +204,10 @@ const DISTRICT_PROFILES: DistrictProfile[] = [
     category: "pegunungan",
     commodities: ["Padi", "Jagung", "Kemiri", "Kopi", "Kakao", "Cengkeh", "Gula aren", "Hasil hutan"],
     summary: "Dataran tinggi paling sejuk di Pangkep & penghasil rempah/aren.",
+    lat: -4.8432,
+    lng: 119.7274,
+    photo: balleanginSrc,
+    photoAlt: "Air terjun dan hutan pegunungan Tondong Tallasa",
   },
   {
     code: "73.10.03",
@@ -172,6 +215,10 @@ const DISTRICT_PROFILES: DistrictProfile[] = [
     category: "kepulauan",
     commodities: ["Ikan karang hidup (kerapu, sunu)", "Kepiting rajungan", "Cumi-cumi", "Teripang", "Rumput laut"],
     summary: "Gugusan pulau terdekat dari daratan & sentra olahan rajungan.",
+    lat: -4.9447,
+    lng: 119.3986,
+    photo: cambangSrc,
+    photoAlt: "Pantai pasir putih Pulau Cambang-Cambang",
   },
   {
     code: "73.10.13",
@@ -179,6 +226,10 @@ const DISTRICT_PROFILES: DistrictProfile[] = [
     category: "kepulauan",
     commodities: ["Ikan pelagis & karang (cakalang, tongkol, kerapu)", "Teripang", "Rumput laut", "Kelapa"],
     summary: "Penghasil ikan tangkap segar & budidaya rumput laut.",
+    lat: -4.7511,
+    lng: 119.4319,
+    photo: kapoposangSrc,
+    photoAlt: "Pulau Kapoposang dengan pasir putih dan laut biru toska",
   },
   {
     code: "73.10.01",
@@ -186,13 +237,21 @@ const DISTRICT_PROFILES: DistrictProfile[] = [
     category: "kepulauan",
     commodities: ["Ikan tangkap laut dalam (tuna, tenggiri, kerapu)", "Teripang", "Rumput laut", "Kopra/kelapa"],
     summary: "Kepulauan terjauh di barat daya dengan hasil laut melimpah.",
+    lat: -7.0906,
+    lng: 118.1629,
+    photo: marineFallbackSrc,
+    photoAlt: "Perairan kepulauan Liukang Tangaya jauh di barat daya",
   },
   {
     code: "73.10.02",
     fallbackName: "Liukang Kalmas",
     category: "kepulauan",
-    commodities: ["Ikan pelagis & karang", "Cumi-cumi", "Teripang", "Rumput laut", "Kelapa/kopra"],
+    commodities: ["Ikan tangkap & hasil laut Kalukuang-Masalima", "Kopra/kelapa", "Rumput laut"],
     summary: "Gugusan Kalukuang Masalima dengan potensi ikan tangkap & kopra.",
+    lat: -5.193,
+    lng: 117.6551,
+    photo: panambunganSrc,
+    photoAlt: "Pantai pulau tropis Kalmas dengan perahu kayu",
   },
 ];
 
@@ -253,7 +312,7 @@ const CATEGORY_STYLE: Record<
 
 const FUN_FACTS: FunFact[] = [
   {
-    title: "Karst Terbesar ke-2 di Dunia",
+    title: "Karst Terbesar ke-2 di Dunia (UNESCO Global Geopark)",
     text: "Kawasan karst Maros-Pangkep merupakan gugusan pegunungan kapur (tower karst) terbesar dan terindah kedua di dunia setelah karst di Tiongkok Selatan!",
     icon: Mountain,
     tag: "Alam",
@@ -323,6 +382,10 @@ function mergeDistricts(apiDistricts: WilayahDistrictRaw[]): District[] {
         category: "daratan",
         commodities: ["Data komoditas belum tersedia"],
         summary: "Kecamatan dari data resmi wilayah.id.",
+        lat: DISTRICT_COORDS.find((c) => c.code === d.code)?.lat ?? -4.83,
+        lng: DISTRICT_COORDS.find((c) => c.code === d.code)?.lng ?? 119.35,
+        photo: marineFallbackSrc,
+        photoAlt: "Panorama kepulauan Pangkep",
       });
     }
   }

@@ -513,6 +513,34 @@ export async function createApp() {
     });
   });
 
+  // Village lists per district (Pangkep 73.10.*) proxied from wilayah.id.
+  // wilayah.id sends no CORS headers, so the browser cannot call it directly.
+  // The proxy adds permissive CORS and a short cache; upstream stays the source of truth.
+  app.get("/api/wilayah/villages/:code", async (req, res) => {
+    const code = String(req.params.code || "").trim();
+    if (!/^73\.10\.\d{2}$/.test(code)) {
+      res.status(400).json({ error: "Kode kecamatan tidak valid. Gunakan format 73.10.xx" });
+      return;
+    }
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    try {
+      const upstream = await fetch(`https://wilayah.id/api/villages/${code}.json`, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!upstream.ok) {
+        res.status(502).json({ error: "wilayah.id tidak tersedia saat ini" });
+        return;
+      }
+      const data = (await upstream.json()) as { data?: Array<{ code: string; name: string }> };
+      const villages = (data.data ?? []).map((v) => ({ code: v.code, name: v.name }));
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      res.json({ data: villages });
+    } catch {
+      res.status(502).json({ error: "Gagal terhubung ke wilayah.id" });
+    }
+  });
+
   // Download clean source code archive (.zip)
   app.get("/api/download-source", (_req, res) => {
     const publicZip = path.resolve(__dirname, "public", "ExplorePangkep-source.zip");

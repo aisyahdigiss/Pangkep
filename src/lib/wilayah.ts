@@ -1,7 +1,10 @@
 /**
- * Client for wilayah.id village data under Kabupaten Pangkep (73.10).
+ * Client for village data under Kabupaten Pangkep (73.10).
  *
- * Endpoint per district: https://wilayah.id/api/villages/{kode_kecamatan}.json
+ * Data comes from wilayah.id, fetched through the app server proxy
+ * (/api/wilayah/villages/{kode}) because wilayah.id sends no CORS headers
+ * that a browser needs for a direct call. The proxy fetches
+ * https://wilayah.id/api/villages/{kode_kecamatan}.json upstream.
  * Village code segment 4 starts with 1 = Kelurahan, 2 = Desa.
  * Results are cached in memory and in sessionStorage so each district
  * is fetched only once per session.
@@ -55,7 +58,7 @@ export async function fetchVillages(districtCode: string): Promise<Village[]> {
     return fromSession;
   }
 
-  const res = await fetch(`https://wilayah.id/api/villages/${districtCode}.json`);
+  const res = await fetch(`/api/wilayah/villages/${districtCode}`);
   if (!res.ok) throw new Error(`wilayah.id ${res.status}`);
   const json = (await res.json()) as {
     data?: Array<{ code: string; name: string }>;

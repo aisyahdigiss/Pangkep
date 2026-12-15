@@ -1,11 +1,10 @@
-import "dotenv/config";
+import dotenv from "dotenv";
 import express, { type NextFunction, type Request, type Response } from "express";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { GoogleGenAI, Type } from "@google/genai";
 import {
   applyTursoConfig,
   getDb,
@@ -20,6 +19,11 @@ import { buildSmartItinerary, type PlaceRow } from "./server/itinerary.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+// Muat .env lalu .env.local (kunci dari Secrets proyek). Variabel environment
+// yang sudah ada tidak ditimpa.
+dotenv.config({ path: path.resolve(__dirname, ".env") });
+dotenv.config({ path: path.resolve(__dirname, ".env.local") });
 
 const SESSION_SECRET =
   process.env.SESSION_SECRET?.trim() || crypto.randomBytes(32).toString("hex");
@@ -1635,10 +1639,12 @@ export async function createApp() {
         return;
       }
 
-      const apiKey = process.env.GEMINI_API_KEY?.trim();
+      const apiKey =
+        process.env.GEMINI_API_KEY?.trim() || process.env.GEMINI_KEY_API?.trim();
       if (!apiKey) {
         res.status(503).json({
-          error: "Layanan Smart Travel Assistant belum terhubung ke GEMINI_API_KEY di Secrets.",
+          error:
+            "Layanan Smart Travel Assistant belum terhubung ke kunci Gemini API. Simpan GEMINI_API_KEY di Secrets proyek.",
         });
         return;
       }
@@ -1668,15 +1674,6 @@ export async function createApp() {
         .map((s) => `- ${String(s.title)} (${String(s.category)}): ${String(s.excerpt)}`)
         .join("\n");
 
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            "User-Agent": "aistudio-build",
-          },
-        },
-      });
-
       const conversationContext = Array.isArray(history)
         ? history
             .slice(-6)
@@ -1688,17 +1685,13 @@ export async function createApp() {
         ? `Riwayat percakapan:\n${conversationContext}\n\nPertanyaan terbaru pengguna: ${message.trim()}`
         : message.trim();
 
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents: prompt,
-        config: {
-          systemInstruction: `Anda adalah Smart Travel Assistant resmi untuk aplikasi "ExplorePangkep" (Kabupaten Pangkajene dan Kepulauan, Sulawesi Selatan).
+      const systemInstruction = `Anda adalah Smart Travel Assistant resmi untuk aplikasi "ExplorePangkep" (Kabupaten Pangkajene dan Kepulauan, Sulawesi Selatan).
 ATURAN KETAT:
 1. Jawab HANYA berdasarkan katalog destinasi, kuliner, UMKM, event/festival, serta catatan budaya Pangkep yang tersedia di bawah ini.
 2. DILARANG KERAS mengarang tempat baru, harga tiket pasti, jam buka pasti, alamat, atau fasilitas yang tidak ada di katalog. Jika informasi berstatus "Estimasi" atau "Belum tersedia", jelaskan secara wajar bahwa angka/jadwal tersebut merupakan perkiraan dan dapat dikonfirmasi langsung di lokasi.
 3. Ketika pengguna meminta rencana perjalanan berdasarkan durasi, minat (alam, bahari, budaya, keluarga, kuliner, UMKM), atau anggaran, susun urutan kunjungan realistis per hari beserta perkiraan biaya yang jujur berdasarkan katalog.
 4. Gunakan bahasa Indonesia yang ramah, ringkas, terstruktur, dan membantu wisatawan sekaligus mendukung UMKM lokal Pangkep.
-5. Kembalikan respons JSON sesuai skema: reply (teks jawaban ramah), dan recommendedPlaceIds (array ID angka tempat dari katalog yang relevan dengan jawaban).
+5. Jangan menuliskan ID, kode, atau nomor katalog tempat di dalam teks jawaban; cukup sebut nama tempatnya. Kembalikan respons JSON sesuai skema: reply (teks jawaban ramah), dan recommendedPlaceIds (array ID angka tempat dari katalog yang relevan dengan jawaban).
 
 KATALOG DESTINASI, KULINER & UMKM EXPLOREPANGKEP:
 ${catalogText}
@@ -1707,27 +1700,94 @@ EVENT & FESTIVAL PANGKEP:
 ${eventsText}
 
 BUDAYA & CERITA LOKAL PANGKEP:
-${storiesText}`,
+${storiesText}`;
+
+      const requestBody = {
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: {
           responseMimeType: "application/json",
           responseSchema: {
-            type: Type.OBJECT,
+            type: "OBJECT",
             properties: {
               reply: {
-                type: Type.STRING,
+                type: "STRING",
                 description: "Jawaban asisten wisata dalam Bahasa Indonesia yang informatif dan jujur berdasarkan katalog.",
               },
               recommendedPlaceIds: {
-                type: Type.ARRAY,
-                items: { type: Type.INTEGER },
+                type: "ARRAY",
+                items: { type: "INTEGER" },
                 description: "Daftar ID tempat dari katalog yang disebut atau direkomendasikan.",
               },
             },
             required: ["reply", "recommendedPlaceIds"],
           },
         },
-      });
+      };
 
-      const rawText = (response.text ?? "{}").trim();
+      // Coba beberapa model berurutan: bila model utama sedang sibuk (503) atau
+      // kuota habis (429), pakai model cadangan agar asisten tetap menjawab.
+      const modelCandidates = [
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash",
+        "gemini-4-hydrogen",
+      ];
+      let rawText = "{}";
+      let lastError: { status: number; message: string } | null = null;
+      for (const model of modelCandidates) {
+        let response: globalThis.Response;
+        try {
+          response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-goog-api-key": apiKey,
+              },
+              body: JSON.stringify(requestBody),
+              signal: AbortSignal.timeout(30000),
+            }
+          );
+        } catch (fetchErr) {
+          lastError = {
+            status: 504,
+            message: fetchErr instanceof Error ? fetchErr.message : String(fetchErr),
+          };
+          continue;
+        }
+
+        if (!response.ok) {
+          const errBody = (await response.json().catch(() => ({}))) as {
+            error?: { status?: string; message?: string };
+          };
+          lastError = {
+            status: response.status,
+            message: errBody.error?.message || `HTTP ${response.status}`,
+          };
+          if ([503, 429, 404, 500].includes(response.status)) {
+            continue;
+          }
+          break;
+        }
+
+        const data = (await response.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const parts = data.candidates?.[0]?.content?.parts ?? [];
+        rawText = parts
+          .map((part) => part.text ?? "")
+          .join("")
+          .trim() || "{}";
+        lastError = null;
+        break;
+      }
+
+      if (lastError) {
+        const overloadErr = new Error(lastError.message) as Error & { status?: number };
+        overloadErr.status = lastError.status;
+        throw overloadErr;
+      }
       let parsed: { reply?: string; recommendedPlaceIds?: number[] } = {};
       try {
         parsed = JSON.parse(rawText);
@@ -1746,8 +1806,28 @@ ${storiesText}`,
       });
     } catch (err) {
       logServerError("Assistant chat error:", err);
+      const status = Number((err as { status?: number })?.status);
+      const detail = err instanceof Error ? err.message : String(err);
+      if (status === 429) {
+        res.status(429).json({
+          error: "Kuota Gemini API sedang habis atau terlalu banyak permintaan. Coba lagi beberapa saat lagi.",
+        });
+        return;
+      }
+      if (status === 503 || status === 504) {
+        res.status(503).json({
+          error: "Server Gemini sedang sibuk. Coba kirim pertanyaan lagi beberapa saat lagi.",
+        });
+        return;
+      }
+      if (status === 401 || status === 403 || /API key/i.test(detail)) {
+        res.status(502).json({
+          error: "Kunci Gemini API tidak valid atau tidak punya akses. Periksa kembali kunci di Secrets proyek.",
+        });
+        return;
+      }
       res.status(500).json({
-        error: "Terjadi kendala saat menghubungi Smart Travel Assistant. Pastikan kunci API valid.",
+        error: "Terjadi kendala saat menghubungi Smart Travel Assistant. Coba lagi sebentar lagi.",
       });
     }
   });

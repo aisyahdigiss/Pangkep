@@ -43,8 +43,11 @@ export function AssistantView({ onSelectPlace }: AssistantViewProps) {
       text: clean,
     };
 
-    const nextHistory = [...messages, userMsg];
-    setMessages(nextHistory);
+    const priorHistory = messages
+      .filter((m) => m.id !== "welcome")
+      .map((m) => ({ role: m.role, text: m.text }));
+
+    setMessages((prev) => [...prev, userMsg]);
     setInput("");
     setErrorMsg(null);
     setLoading(true);
@@ -52,7 +55,7 @@ export function AssistantView({ onSelectPlace }: AssistantViewProps) {
     try {
       const res = await api.assistantChat({
         message: clean,
-        history: nextHistory.map((m) => ({ role: m.role, text: m.text })),
+        history: priorHistory,
       });
       setMessages((prev) => [
         ...prev,

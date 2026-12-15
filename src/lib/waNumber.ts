@@ -10,7 +10,7 @@ export function normalizeWaNumber(value: string | null | undefined): string {
 
 /** True when the normalized number looks like a usable Indonesian WhatsApp number. */
 export function isValidWaNumber(value: string | null | undefined): boolean {
-  return /^62\d{8,}$/.test(normalizeWaNumber(value));
+  return /^62\d{8,13}$/.test(normalizeWaNumber(value));
 }
 
 /**
@@ -22,6 +22,6 @@ export function resolveOrderWaTarget(
   defaultWhatsapp: string | null | undefined
 ): string {
   const storeNumber = normalizeWaNumber(storeWhatsapp);
-  if (/^62\d{8,}$/.test(storeNumber)) return storeNumber;
+  if (/^62\d{8,13}$/.test(storeNumber)) return storeNumber;
   return normalizeWaNumber(defaultWhatsapp);
 }

@@ -126,6 +126,11 @@ function normalizeWhatsapp(input: unknown): string {
   return digits;
 }
 
+/** Server-side length check: normalized 62 + 8-13 subscriber digits (10-15 total). */
+function isValidWhatsapp(input: unknown): boolean {
+  return /^62\d{8,13}$/.test(normalizeWhatsapp(input));
+}
+
 interface AuthedRequest extends Request {
   auth?: TokenPayload;
 }
@@ -916,8 +921,8 @@ export async function createApp() {
           res.status(400).json({ error: "Kecamatan di Pangkep wajib dipilih." });
           return;
         }
-        if (!waNumber || waNumber.length < 10) {
-          res.status(400).json({ error: "Nomor WhatsApp toko tidak valid." });
+        if (!isValidWhatsapp(waNumber)) {
+          res.status(400).json({ error: "Nomor WhatsApp toko tidak valid (10-15 digit, format 08xxx/628xxx)." });
           return;
         }
       }
@@ -2706,14 +2711,7 @@ ${storiesText}`,
         return "[]";
       }
     }
-    if (key === "site_default_whatsapp") {
-      const digits = raw.replace(/[^\d]/g, "");
-      if (!digits) return "";
-      if (digits.startsWith("62")) return digits.slice(0, 20);
-      if (digits.startsWith("0")) return ("62" + digits.slice(1)).slice(0, 20);
-      if (digits.startsWith("8")) return ("62" + digits).slice(0, 20);
-      return digits.slice(0, 20);
-    }
+    if (key === "site_default_whatsapp") return normalizeWhatsapp(raw);
     return raw.slice(0, 4000);
   }
 
@@ -2740,6 +2738,15 @@ ${storiesText}`,
       if (entries.length === 0) {
         res.status(400).json({ error: "Tidak ada pengaturan yang valid untuk disimpan." });
         return;
+      }
+      for (const [key, value] of entries) {
+        if (key === "site_default_whatsapp") {
+          const cleanedWa = cleanSettingValue(key, value);
+          if (cleanedWa && !isValidWhatsapp(cleanedWa)) {
+            res.status(400).json({ error: "Nomor WhatsApp Default / Demo tidak valid (10-15 digit, format 08xxx/628xxx)." });
+            return;
+          }
+        }
       }
       for (const [key, value] of entries) {
         const cleaned = cleanSettingValue(key, value);
@@ -2915,12 +2922,15 @@ ${storiesText}`,
   app.post("/api/admin/umkm", requireAdmin, async (req, res) => {
     try {
       const b = req.body ?? {};
-      const waRaw = String(b.whatsapp || "").replace(/\D/g, "");
-      if (!b.businessName || !waRaw) {
+      const wa = normalizeWhatsapp(b.whatsapp);
+      if (!b.businessName || !wa) {
         res.status(400).json({ error: "Nama usaha dan nomor WhatsApp wajib diisi." });
         return;
       }
-      const wa = waRaw.startsWith("0") ? "62" + waRaw.slice(1) : waRaw;
+      if (!isValidWhatsapp(wa)) {
+        res.status(400).json({ error: "Nomor WhatsApp penjual tidak valid (10-15 digit, format 08xxx/628xxx)." });
+        return;
+      }
       if (b.qrisImageUrl && !isSafeImageUrl(String(b.qrisImageUrl))) {
         res.status(400).json({ error: "URL gambar QRIS tidak valid." });
         return;
@@ -2986,7 +2996,11 @@ ${storiesText}`,
         return;
       }
       const waRaw = b.whatsapp !== undefined ? String(b.whatsapp).replace(/\D/g, "") : "";
-      const wa = waRaw ? (waRaw.startsWith("0") ? "62" + waRaw.slice(1) : waRaw) : null;
+      if (waRaw && !isValidWhatsapp(waRaw)) {
+        res.status(400).json({ error: "Nomor WhatsApp penjual tidak valid (10-15 digit, format 08xxx/628xxx)." });
+        return;
+      }
+      const wa = waRaw ? normalizeWhatsapp(waRaw) : null;
       const db = getDb();
       await db.execute({
         sql: `UPDATE umkm_profiles SET

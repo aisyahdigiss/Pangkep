@@ -453,6 +453,7 @@ export function AboutPangkepView({
   homeTitle,
   homeSubtitle,
   districtOverrides,
+  defaultWhatsapp,
 }: {
   onNavigate: (page: AppPage, opts?: AboutPangkepFilter) => void;
   places?: Place[];
@@ -463,6 +464,7 @@ export function AboutPangkepView({
   homeTitle?: string;
   homeSubtitle?: string;
   districtOverrides?: DistrictOverrides;
+  defaultWhatsapp?: string;
 }) {
   const heroSrc = aboutHeroImage?.trim() ? aboutHeroImage : aboutHeroSrc;
   const [tab, setTab] = useState<FilterTab>("all");
@@ -1448,6 +1450,7 @@ export function AboutPangkepView({
         district={panelDistrict}
         places={places}
         umkmStores={umkmStores}
+        defaultWhatsapp={defaultWhatsapp}
         onClose={() => setPanelDistrict(null)}
                 onNavigate={(page, opts) => onNavigate(page, opts)}
         onSelectPlace={handleSelectPlaceFromPanel}

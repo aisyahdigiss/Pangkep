@@ -23,6 +23,7 @@ import {
 import { fetchVillages, type Village } from "../lib/wilayah";
 import { imageFallbackHandler } from "../lib/imageCompress";
 import { districtUmkmCount, districtUmkmListings } from "../lib/umkmCounts";
+import { isValidWaNumber, resolveOrderWaTarget } from "../lib/waNumber";
 import type { AppPage, Place, UmkmProfile } from "../types";
 
 export interface DistrictDetail {
@@ -43,6 +44,7 @@ interface DistrictPanelProps {
   district: DistrictDetail | null;
   places: Place[];
   umkmStores?: UmkmProfile[];
+  defaultWhatsapp?: string;
   onClose: () => void;
   onNavigate: (page: AppPage, opts?: { kind?: string; q?: string; region?: string }) => void;
   onSelectPlace: (place: Place) => void;
@@ -71,13 +73,15 @@ function parseProducts(raw: string | undefined): string[] {
   }
 }
 
-function waLink(place: Place): string | null {
-  const info = place.contact_info ?? "";
-  const digits = info.replace(/[^\d]/g, "");
-  const phone = digits.length >= 9 ? digits : "";
+function waLink(place: Place, umkmStores: UmkmProfile[], defaultWhatsapp?: string): string | null {
+  const linkedStore = umkmStores.find((s) => s.place_id === place.id);
+  const infoDigits = (place.contact_info ?? "").replace(/[^\d]/g, "");
+  const candidate = linkedStore?.whatsapp || (infoDigits.length >= 9 ? infoDigits : "");
+  const phone = resolveOrderWaTarget(candidate, defaultWhatsapp);
+  if (!isValidWaNumber(phone)) return null;
   const products = parseProducts(place.menu_or_products_json).slice(0, 3).join(", ");
-  const msg = `Halo ${place.name}, saya mau pesan ${products || "produk UMKM"}. Harga: ${place.price_range ?? "mohon info"}. Terima kasih.`;
-  return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
+  const msg = "Halo " + place.name + ", saya mau pesan " + (products || "produk UMKM") + ". Harga: " + (place.price_range ?? "mohon info") + ". Terima kasih.";
+  return "https://wa.me/" + phone + "?text=" + encodeURIComponent(msg);
 }
 
 const TABS: Array<{ id: PanelTab; label: string }> = [
@@ -86,7 +90,7 @@ const TABS: Array<{ id: PanelTab; label: string }> = [
   { id: "umkm", label: "UMKM Terdaftar" },
 ];
 
-export function DistrictPanel({ district, places, umkmStores = [], onClose, onNavigate, onSelectPlace }: DistrictPanelProps) {
+export function DistrictPanel({ district, places, umkmStores = [], defaultWhatsapp, onClose, onNavigate, onSelectPlace }: DistrictPanelProps) {
   const [tab, setTab] = useState<PanelTab>("desa");
   const [villages, setVillages] = useState<Village[]>([]);
   const [loading, setLoading] = useState(false);
@@ -342,7 +346,7 @@ export function DistrictPanel({ district, places, umkmStores = [], onClose, onNa
               ) : (
                 <ul className="space-y-3">
                   {umkmListings.map((p) => {
-                    const link = waLink(p);
+                    const link = waLink(p, umkmStores, defaultWhatsapp);
                     const products = parseProducts(p.menu_or_products_json);
                     return (
                       <li key={p.id} className="overflow-hidden rounded-2xl border border-[#172B25]/8 bg-white">

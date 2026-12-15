@@ -811,7 +811,7 @@ export default function App() {
 
             {page === "about" && <AboutView onNavigate={navigate} />}
 
-            {page === "about-pangkep" && <AboutPangkepView onNavigate={navigate} places={places} umkmStores={umkmStores} onSelectPlace={handleSelectPlace} aboutHeroImage={siteSettings.aboutHeroImage} homeTitle={siteSettings.homeTitle} homeSubtitle={siteSettings.homeSubtitle} districtOverrides={districtOverrides} />} 
+            {page === "about-pangkep" && <AboutPangkepView onNavigate={navigate} places={places} umkmStores={umkmStores} onSelectPlace={handleSelectPlace} aboutHeroImage={siteSettings.aboutHeroImage} homeTitle={siteSettings.homeTitle} homeSubtitle={siteSettings.homeSubtitle} districtOverrides={districtOverrides} defaultWhatsapp={siteSettings.defaultWhatsapp} />} 
 
             {page === "maritime" && <MaritimeView heroImage={siteSettings.maritimeHeroImage} />}
 

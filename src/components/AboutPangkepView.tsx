@@ -550,8 +550,8 @@ export function AboutPangkepView({ places, onSelectPlace, onNavigate }: AboutPan
                   <Icon className={`h-5 w-5 ${style.accent}`} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[15px] font-extrabold text-[#172B25]">{d.name}</span>
-                  <span className="mt-0.5 block truncate text-[11px] text-[#64748B]">
+                  <span className="block text-[15px] leading-snug font-extrabold text-[#172B25] sm:truncate">{d.name}</span>
+                  <span className="mt-0.5 block text-[11px] leading-snug text-[#64748B] sm:truncate">
                     {d.categoryLabel} · Kode {d.code}
                   </span>
                   <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-[#EAF4EF] px-2 py-0.5 text-[10px] font-bold text-[#075B43] tabular-nums">

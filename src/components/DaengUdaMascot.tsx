@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
 import { Mountain, Store, X } from "lucide-react";
+import { LiveChatDrawer } from "./LiveChatDrawer";
+import {
+  countUnreadAdmin,
+  getMySessionId,
+  readSessions,
+  subscribeSessions,
+} from "../lib/liveChat";
 import type { AppPage } from "../types";
 
 interface DaengUdaMascotProps {
@@ -21,6 +28,8 @@ const GREETING =
 export function DaengUdaMascot({ onNavigate }: DaengUdaMascotProps) {
   const [bubbleOpen, setBubbleOpen] = useState(true);
   const [message, setMessage] = useState(GREETING);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [unreadAdmin, setUnreadAdmin] = useState(0);
 
   useEffect(() => {
     const onAsk = (event: Event) => {
@@ -39,9 +48,22 @@ export function DaengUdaMascot({ onNavigate }: DaengUdaMascotProps) {
     };
   }, []);
 
+  // Badge balasan admin yang belum dibaca pada sesi saya, sinkron real-time.
+  useEffect(() => {
+    const sync = () => {
+      const mineId = getMySessionId();
+      const mine = mineId ? readSessions().find((s) => s.id === mineId) : undefined;
+      setUnreadAdmin(chatOpen ? 0 : countUnreadAdmin(mine));
+    };
+    sync();
+    const stop = subscribeSessions(sync);
+    return stop;
+  }, [chatOpen]);
+
   const handleToggle = () => {
+    setChatOpen(true);
+    setUnreadAdmin(0);
     setMessage(GREETING);
-    setBubbleOpen((prev) => !prev);
   };
 
   const handleAction = (
@@ -60,6 +82,7 @@ export function DaengUdaMascot({ onNavigate }: DaengUdaMascotProps) {
   };
 
   return (
+    <>
     <div className="pointer-events-none fixed right-4 bottom-[88px] z-40 flex flex-col items-end gap-3 sm:right-6 lg:bottom-6">
       {/* Speech bubble with quick actions */}
       {bubbleOpen && (
@@ -126,10 +149,12 @@ export function DaengUdaMascot({ onNavigate }: DaengUdaMascotProps) {
         type="button"
         onClick={handleToggle}
         aria-label={
-          bubbleOpen ? "Tutup panduan Daeng Uda" : "Buka panduan Daeng Uda"
+          unreadAdmin > 0
+            ? `Buka live chat Daeng Uda, ${unreadAdmin} balasan admin baru`
+            : "Buka live chat Daeng Uda"
         }
-        aria-expanded={bubbleOpen}
-        title="Daeng Uda — Pemandu Pangkep"
+        aria-expanded={chatOpen}
+        title="Daeng Uda — Live Chat Pusat Bantuan"
         className="pointer-events-auto relative h-[78px] w-[78px] rounded-full transition-transform duration-200 hover:scale-105 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--pk-bg)]"
       >
         <span
@@ -281,7 +306,23 @@ export function DaengUdaMascot({ onNavigate }: DaengUdaMascotProps) {
         <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full border border-white/15 bg-[#0B1120]/95 px-2.5 py-0.5 text-[8px] font-extrabold tracking-[0.14em] whitespace-nowrap text-white uppercase shadow-lg">
           Daeng Uda
         </span>
+        {unreadAdmin > 0 && (
+          <span
+            aria-hidden="true"
+            className="absolute -top-1 -right-1 flex h-6 min-w-6 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[11px] font-extrabold text-white shadow-lg ring-2 ring-white"
+          >
+            {unreadAdmin > 9 ? "9+" : unreadAdmin}
+          </span>
+        )}
       </button>
     </div>
+
+    <LiveChatDrawer
+      open={chatOpen}
+      onClose={() => setChatOpen(false)}
+      onMarkRead={() => setUnreadAdmin(0)}
+      onNavigate={(page) => onNavigate(page as AppPage)}
+    />
+    </>
   );
 }

@@ -26,6 +26,8 @@ import type {
   ShipSchedule,
   ShipScheduleInput,
 } from "../types";
+import { AdminLiveChatSection } from "./AdminLiveChatSection";
+import { readSessions, subscribeSessions } from "../lib/liveChat";
 import {
   AdminBudayaSection,
   AdminDataTools,
@@ -80,7 +82,18 @@ export function AdminDashboardView({
     | "contributions"
     | "reviews"
     | "users"
+    | "livechat"
   >("overview");
+  const [liveChatPending, setLiveChatPending] = useState(0);
+
+  useEffect(() => {
+    const syncChatBadge = () => {
+      setLiveChatPending(readSessions().filter((s) => s.status === "pending").length);
+    };
+    syncChatBadge();
+    const stopChat = subscribeSessions(syncChatBadge);
+    return stopChat;
+  }, []);
 
   const [overview, setOverview] = useState<{
     stats: {
@@ -614,6 +627,10 @@ export function AdminDashboardView({
           { id: "schedules", label: "Jadwal Kapal & Dermaga" },
           { id: "districts", label: "Kecamatan / Hasil Bumi" },
           { id: "users", label: "Pengguna & Kategori" },
+          {
+            id: "livechat",
+            label: `Live Chat & Rekap${liveChatPending > 0 ? ` (${liveChatPending})` : ""}`,
+          },
         ].map((t) => (
           <button
             key={t.id}
@@ -834,6 +851,10 @@ export function AdminDashboardView({
 
           {tab === "hero" && (
             <AdminHeroSection onRefreshPublicData={onRefreshPublicData} onNotify={onNotify} />
+          )}
+
+          {tab === "livechat" && (
+            <AdminLiveChatSection onNotify={onNotify} />
           )}
 
           {tab === "budaya" && (

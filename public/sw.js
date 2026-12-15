@@ -2,7 +2,7 @@
  * Menyimpan app shell, aset gambar, respons API (bootstrap, wilayah.id, jadwal kapal,
  * direktori UMKM), serta hasil fetch cuaca laut Open-Meteo ke Cache Browser.
  */
-const VERSION = "explorepangkep-v4";
+const VERSION = "explorepangkep-v5";
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = `${VERSION}-data`;
 const EXTERNAL_CACHE = `${VERSION}-external`;
@@ -22,6 +22,7 @@ const PRECACHE_URLS = [
   "/src/assets/images/pangkep_leang_lonrong_1797221990001.jpg",
   "/src/assets/images/pangkep_sunset_tambak_1797221990003.jpg",
   "/src/assets/images/marine_hero_spermonde.jpg",
+  "/src/assets/images/about_hero_pangkep.jpg",
 ];
 
 const OFFLINE_DATA_URLS = [

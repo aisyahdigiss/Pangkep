@@ -799,7 +799,7 @@ export default function App() {
 
             {page === "about" && <AboutView onNavigate={navigate} />}
 
-            {page === "about-pangkep" && <AboutPangkepView onNavigate={navigate} places={places} umkmStores={umkmStores} />}
+            {page === "about-pangkep" && <AboutPangkepView onNavigate={navigate} places={places} umkmStores={umkmStores} onSelectPlace={handleSelectPlace} />} 
 
             {page === "maritime" && <MaritimeView />}
 

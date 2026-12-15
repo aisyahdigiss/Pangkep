@@ -67,6 +67,12 @@ type RegionCategory = "daratan" | "pegunungan" | "kepulauan";
 type FilterTab = "all" | RegionCategory;
 type VillageType = "all" | "Kelurahan" | "Desa";
 
+type NearMeState =
+  | { kind: "idle" }
+  | { kind: "loading" }
+  | { kind: "error"; message: string }
+  | { kind: "done"; code: string; name: string; distanceKm: number };
+
 interface DistrictProfile {
   code: string;
   fallbackName: string;
@@ -427,10 +433,13 @@ export function AboutPangkepView({
   onNavigate,
   places = [],
   umkmStores = [],
+  onSelectPlace,
 }: {
   onNavigate: (page: AppPage, opts?: AboutPangkepFilter) => void;
   places?: Place[];
   umkmStores?: UmkmProfile[];
+  /** Buka detail wisata/UMKM dari panel kecamatan; App meneruskan handler-nya. */
+  onSelectPlace?: (place: Place) => void;
 }) {
   const [tab, setTab] = useState<FilterTab>("all");
   const [query, setQuery] = useState("");
@@ -450,6 +459,20 @@ export function AboutPangkepView({
   const villageCacheRef = useRef<Map<string, Village[]>>(new Map());
   const inFlightVillagesRef = useRef<Set<string>>(new Set());
   const detailRef = useRef<HTMLElement | null>(null);
+  const [districtTemps, setDistrictTemps] = useState<DistrictTempMap>({});
+  const [panelDistrict, setPanelDistrict] = useState<DistrictDetail | null>(null);
+  const [nearMeState, setNearMeState] = useState<NearMeState>({ kind: "idle" });
+
+  // Suhu live per kecamatan (Open-Meteo batch, cache localStorage).
+  useEffect(() => {
+    let cancelled = false;
+    void fetchDistrictTemps().then((temps) => {
+      if (!cancelled && Object.keys(temps).length > 0) setDistrictTemps(temps);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const loadDistricts = useCallback(async () => {
     setDistrictSource("loading");
@@ -581,6 +604,69 @@ export function AboutPangkepView({
     }
   };
 
+  const totalVillagesCount = useMemo(() => {
+    let total = 0;
+    for (const d of DISTRICT_PROFILES) {
+      const cached = villagesByCode[d.code];
+      total += cached ? cached.length : fallbackVillages(d.code).length;
+    }
+    return total;
+  }, [villagesByCode]);
+
+  const openDistrictPanel = (d: District) => {
+    const profile = DISTRICT_PROFILES.find((p) => p.code === d.code);
+    setSelectedCode(d.code);
+    setPanelDistrict({
+      name: d.name,
+      shortName: profile?.fallbackName ?? d.name,
+      code: d.code,
+      category: d.category,
+      categoryLabel: CATEGORY_LABEL[d.category],
+      summary: d.summary,
+      commodities: d.commodities,
+      pinClass: "",
+      pinLabel: "",
+    });
+  };
+
+  const handleSelectPlaceFromPanel = (place: Place) => {
+    setPanelDistrict(null);
+    if (onSelectPlace) onSelectPlace(place);
+    else onNavigate("explore", { kind: "umkm", q: place.name });
+  };
+
+  const detectNearestDistrict = () => {
+    if (!("geolocation" in navigator)) {
+      setNearMeState({ kind: "error", message: "GPS tidak tersedia di perangkat ini. Silakan pilih kecamatan secara manual." });
+      return;
+    }
+    setNearMeState({ kind: "loading" });
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        let best: { code: string; name: string; distanceKm: number } | null = null;
+        for (const coord of DISTRICT_COORDS) {
+          const dist = haversineKm(latitude, longitude, coord.lat, coord.lng);
+          if (!best || dist < best.distanceKm) {
+            const district = districts.find((x) => x.code === coord.code);
+            best = { code: coord.code, name: district?.name ?? coord.code, distanceKm: dist };
+          }
+        }
+        if (best) {
+          setNearMeState({ kind: "done", ...best });
+          const nearest = districts.find((d) => d.code === best.code);
+          if (nearest) openDistrictPanel(nearest);
+        } else {
+          setNearMeState({ kind: "error", message: "Tidak berhasil menentukan kecamatan terdekat." });
+        }
+      },
+      () => {
+        setNearMeState({ kind: "error", message: "Izin lokasi ditolak. Silakan pilih kecamatan secara manual di bawah." });
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
   const resetFilters = () => {
     setQuery("");
     setTab("all");
@@ -588,47 +674,51 @@ export function AboutPangkepView({
 
   return (
     <div className="space-y-8 pb-12">
-      {/* 1. Header & Profil Singkat */}
-      <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="relative overflow-hidden rounded-[28px] border border-transparent bg-gradient-to-br from-[#075B43] via-[#047857] to-[#059669] p-6 text-white shadow-[0_28px_60px_-36px_rgba(7,91,67,0.85)] sm:p-8 lg:col-span-8">
-          <div className="pointer-events-none absolute -top-16 -right-10 h-56 w-56 rounded-full bg-white/10 blur-2xl" />
-          <div className="pointer-events-none absolute -bottom-20 -left-10 h-48 w-48 rounded-full bg-[#FDBA74]/20 blur-2xl" />
-          <span className="relative inline-flex items-center gap-1.5 rounded-full bg-white/12 px-3 py-1 text-[11px] font-bold tracking-wide text-[#EAF4EF] ring-1 ring-white/20">
-            <Sparkles className="h-3.5 w-3.5" />
-            Profil Kabupaten
+      {/* 1. Hero About Pangkep — panorama karst & sawah, data resmi wilayah.id 73.10 */}
+      <section className="relative overflow-hidden rounded-[28px] shadow-[0_28px_60px_-36px_rgba(7,91,67,0.85)]">
+        <img
+          src={aboutHeroSrc}
+          alt="Panorama udara pegunungan karst dan hamparan sawah hijau Kabupaten Pangkajene dan Kepulauan"
+          className="h-[340px] w-full object-cover sm:h-[380px] lg:h-[420px]"
+          loading="eager"
+          onError={imageFallbackHandler(marineFallbackSrc)}
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#07271D]/85 via-[#075B43]/35 to-transparent" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#075B43]/55 via-transparent to-transparent" />
+        <div className="absolute inset-x-0 bottom-0 p-5 text-white sm:p-8">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-[11px] font-bold tracking-wide ring-1 ring-white/30 backdrop-blur-md">
+            <CircleCheck className="h-3.5 w-3.5" />
+            Sumber Data Resmi: wilayah.id • Kode 73.10
           </span>
-          <h1 className="relative mt-4 text-2xl leading-tight font-extrabold tracking-tight sm:text-3xl lg:text-[34px]">
-            About Pangkep — Bumi Tiga Dimensi Sulawesi Selatan
+          <h1 className="mt-3 text-2xl leading-tight font-extrabold tracking-tight drop-shadow-sm sm:text-3xl lg:text-[34px]">
+            Bumi Tiga Dimensi Sulawesi Selatan
           </h1>
-          <p className="relative mt-3 max-w-2xl text-sm leading-relaxed text-[#EAF4EF]/90 sm:text-[15px]">
-            Kabupaten Pangkajene dan Kepulauan (Pangkep) adalah permata Sulawesi Selatan yang memiliki lanskap geografis unik tiga dimensi: pegunungan karst prasejarah di timur, hamparan sawah dan tambak subur di tengah, serta gugusan lebih dari 100 pulau tropis eksotis di barat.
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-white/90 sm:text-[15px]">
+            Kabupaten Pangkajene dan Kepulauan (Pangkep) adalah permata Sulawesi Selatan dengan lanskap unik tiga dimensi: pegunungan karst prasejarah di timur, hamparan sawah dan tambak subur di tengah, serta gugusan lebih dari 100 pulau tropis eksotis di barat.
           </p>
-        </div>
-
-        <div className="grid grid-cols-2 gap-4 lg:col-span-4">
-          {[
-            { icon: MapPin, value: String(districts.length), label: "Kecamatan", note: "7 daratan, 2 pegunungan, 4 kepulauan" },
-            { icon: TreePalm, value: "115+", label: "Pulau Tropis", note: "Membentang di selat hingga perairan Bali" },
-            { icon: Mountain, value: "#2", label: "Karst Dunia", note: "Setelah Tiongkok Selatan" },
-            { icon: Fish, value: "2", label: "Ikon Bumi", note: "Jeruk Pamelo & bandeng tanpa lumpur" },
-          ].map((stat) => {
-            const Icon = stat.icon;
-            return (
-              <div
-                key={stat.label}
-                className="flex flex-col justify-between rounded-3xl border border-[#172B25]/8 bg-white p-4 transition-shadow hover:shadow-[0_18px_36px_-26px_rgba(7,91,67,0.6)]"
-              >
-                <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-[#EAF4EF] text-[#075B43]">
-                  <Icon className="h-4.5 w-4.5" />
-                </span>
-                <div className="mt-3">
-                  <p className="text-2xl leading-none font-extrabold text-[#075B43]">{stat.value}</p>
-                  <p className="mt-1 text-xs font-bold text-[#172B25]">{stat.label}</p>
-                  <p className="mt-0.5 text-[11px] leading-snug text-[#64748B]">{stat.note}</p>
+          <div className="mt-5 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+            {[
+              { icon: Users, value: "365.166 Jiwa", label: "Jumlah Penduduk", note: "Data BPS" },
+              { icon: MapPin, value: String(districts.length || 13), label: "Kecamatan", note: "7 daratan • 2 pegunungan • 4 kepulauan" },
+              { icon: Building2, value: `${totalVillagesCount} Desa & Kelurahan`, label: "Wilayah Administratif", note: "38 Kelurahan + 65 Desa (wilayah.id)" },
+              { icon: Store, value: `${totalUmkmCount(places, umkmStores)}+ UMKM`, label: "UMKM Terdaftar", note: "Dinamis — bertambah saat UMKM baru mendaftar" },
+            ].map((stat) => {
+              const Icon = stat.icon;
+              return (
+                <div
+                  key={stat.label}
+                  className="rounded-2xl border border-white/25 bg-white/12 p-3.5 backdrop-blur-md sm:rounded-3xl sm:p-4"
+                >
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/20 ring-1 ring-white/25 sm:h-9 sm:w-9 sm:rounded-2xl">
+                    <Icon className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
+                  </span>
+                  <p className="mt-2 text-sm leading-tight font-extrabold sm:mt-3 sm:text-lg">{stat.value}</p>
+                  <p className="mt-0.5 text-[11px] font-bold text-white/85">{stat.label}</p>
+                  <p className="mt-0.5 hidden text-[10px] leading-snug text-white/70 sm:block">{stat.note}</p>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       </section>
 
@@ -650,9 +740,21 @@ export function AboutPangkepView({
             return (
               <article
                 key={fact.title}
-                className={`group relative flex flex-col justify-between rounded-[26px] border p-5 transition-transform duration-300 hover:-translate-y-0.5 sm:p-6 ${fact.cardClass} ${fact.spanClass}`}
+                className={`group relative flex flex-col justify-between overflow-hidden rounded-[26px] border p-5 transition-transform duration-300 hover:-translate-y-0.5 sm:p-6 ${fact.cardClass} ${fact.spanClass}`}
               >
-                <div className="flex items-start justify-between gap-3">
+                {index === 0 && (
+                  <>
+                    <img
+                      src={karstHeroSrc}
+                      alt="Menara batu kapur (tower karst) Maros-Pangkep dengan lembah hijau di bawahnya"
+                      className="absolute inset-0 h-full w-full object-cover"
+                      loading="lazy"
+                      onError={imageFallbackHandler(marineFallbackSrc)}
+                    />
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#07271D]/80 via-[#075B43]/25 to-transparent" />
+                  </>
+                )}
+                <div className="relative z-10 flex items-start justify-between gap-3">
                   <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${fact.iconClass}`}>
                     <Icon className="h-5 w-5" />
                   </span>
@@ -666,7 +768,7 @@ export function AboutPangkepView({
                     {fact.tag} · 0{index + 1}
                   </span>
                 </div>
-                <div className="mt-4">
+                <div className="relative z-10 mt-4">
                   <h3 className={`text-base leading-snug font-extrabold sm:text-lg ${fact.titleClass}`}>
                     {fact.title}
                   </h3>
@@ -1110,7 +1212,8 @@ export function AboutPangkepView({
                       <button
                         type="button"
                         aria-pressed={selected}
-                        onClick={() => handleSelectDistrict(d.code, true)}
+                        aria-haspopup="dialog"
+                        onClick={() => openDistrictPanel(d)}
                         className="flex-1 rounded-xl text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#059669]/50"
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -1125,6 +1228,23 @@ export function AboutPangkepView({
                           </span>
                         </div>
 
+                        <div className="relative mt-3 overflow-hidden rounded-2xl">
+                          <img
+                            src={d.photo}
+                            alt={d.photoAlt}
+                            className="h-32 w-full object-cover sm:h-36"
+                            loading="lazy"
+                            onError={imageFallbackHandler(marineFallbackSrc)}
+                          />
+                          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent" />
+                          <span className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-sm">
+                            <Thermometer className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                            {typeof districtTemps[d.code] === "number"
+                              ? `${districtTemps[d.code].toFixed(1).replace(".", ",")}°C`
+                              : "Suhu live…"}
+                          </span>
+                        </div>
+
                         <div className="mt-3 flex items-center gap-2.5">
                           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-[#EAF4EF] text-[#075B43]">
                             <Icon className={`h-4 w-4 ${style.accent}`} />
@@ -1136,9 +1256,15 @@ export function AboutPangkepView({
 
                         <p className="mt-2 text-xs leading-relaxed text-[#64748B]">{d.summary}</p>
 
-                        <span className="mt-2.5 inline-flex items-center gap-1 rounded-full bg-[#EAF4EF] px-2.5 py-1 text-[11px] font-bold text-[#075B43]">
-                          <Store className="h-3.5 w-3.5" aria-hidden="true" />
-                          {districtUmkmCount(places, d.name, umkmStores)} UMKM
+                        <span className="mt-2.5 inline-flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF4EF] px-2.5 py-1 text-[11px] font-bold text-[#075B43]">
+                            <Store className="h-3.5 w-3.5" aria-hidden="true" />
+                            {districtUmkmCount(places, d.name, umkmStores)} UMKM
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-bold text-[#475569] ring-1 ring-[#172B25]/6">
+                            <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            {(villagesByCode[d.code]?.length ?? fallbackVillages(d.code).length)} Desa/Kelurahan
+                          </span>
                         </span>
 
                         <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -1159,7 +1285,7 @@ export function AboutPangkepView({
                         >
                           {cachedVillages
                             ? `${cachedVillages.length} desa/kelurahan`
-                            : "Lihat desa & kelurahan"}
+                            : "Buka detail desa, hasil bumi & UMKM"}
                           <ArrowRight className="h-3 w-3" />
                         </span>
                       </button>
@@ -1186,6 +1312,62 @@ export function AboutPangkepView({
               {districtUpdatedAt ? ` · diperbarui ${formatMetaDate(districtUpdatedAt) ?? districtUpdatedAt}` : ""}
             </p>
           </div>
+        </div>
+      </section>
+
+      {/* 3b. Cek UMKM Terdekat — GPS atau pilih kecamatan */}
+      <section className="space-y-3 rounded-[26px] border border-[#172B25]/8 bg-white p-5 shadow-[0_20px_44px_-36px_rgba(7,91,67,0.55)] sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span className="text-[11px] font-bold tracking-wide text-[#059669] uppercase">Cek UMKM Terdekat</span>
+            <h2 className="mt-1 text-lg font-extrabold tracking-tight text-[#172B25] sm:text-xl">
+              Temukan UMKM di Kecamatan Terdekat
+            </h2>
+            <p className="mt-1 max-w-xl text-xs leading-relaxed text-[#64748B] sm:text-[13px]">
+              Aktifkan GPS untuk langsung diarahkan ke kecamatan terdekat, atau pilih kecamatan secara manual. Daftar UMKM diambil dari data yang sama dengan panel detail kecamatan.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={detectNearestDistrict}
+            disabled={nearMeState.kind === "loading"}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-2xl bg-[#059669] px-4 text-xs font-bold text-white shadow-[0_14px_28px_-16px_rgba(5,150,105,0.9)] transition-transform hover:-translate-y-0.5 disabled:cursor-wait disabled:opacity-70"
+          >
+            <Navigation className="h-4 w-4" />
+            {nearMeState.kind === "loading" ? "Mendeteksi lokasi…" : "Gunakan Lokasi Saya"}
+          </button>
+        </div>
+
+        {nearMeState.kind === "error" && (
+          <p className="rounded-xl border border-amber-600/20 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+            {nearMeState.message}
+          </p>
+        )}
+        {nearMeState.kind === "done" && (
+          <p className="rounded-xl border border-[#059669]/25 bg-[#EAF4EF] px-3 py-2 text-xs font-semibold text-[#075B43]">
+            Kecamatan terdekat: <strong>{nearMeState.name}</strong> (±{nearMeState.distanceKm.toFixed(1).replace(".", ",")} km dari lokasi Anda) — panel detailnya sudah dibuka.
+          </p>
+        )}
+
+        <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="group" aria-label="Pilih kecamatan untuk cek UMKM terdekat">
+          {districts.map((d) => {
+            const listings = districtUmkmListings(places, d.name);
+            const active = nearMeState.kind === "done" && nearMeState.code === d.code;
+            return (
+              <button
+                key={d.code}
+                type="button"
+                aria-pressed={active}
+                onClick={() => openDistrictPanel(d)}
+                className={`${active ? "border-[#059669] bg-[#059669] text-white" : "border-[#172B25]/10 bg-white text-[#475569] hover:border-[#059669]/40 hover:bg-[#EAF4EF] hover:text-[#075B43]"}`}
+              >
+                <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                {d.name}
+                <span className={active ? "text-white/85" : "text-[#94A3B8]"}>({districtUmkmCount(places, d.name, umkmStores)})</span>
+                {listings.length > 0 && <span className="sr-only"> — {listings.length} UMKM terdaftar</span>}
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -1224,6 +1406,15 @@ export function AboutPangkepView({
           </button>
         </div>
       </section>
+
+      <DistrictPanel
+        district={panelDistrict}
+        places={places}
+        umkmStores={umkmStores}
+        onClose={() => setPanelDistrict(null)}
+                onNavigate={(page, opts) => onNavigate(page, opts)}
+        onSelectPlace={handleSelectPlaceFromPanel}
+      />
     </div>
   );
 }

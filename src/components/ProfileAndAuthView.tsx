@@ -748,6 +748,8 @@ export function ProfileAndAuthView({
             </div>
           </section>
 
+          <BuyerOrdersPanel />
+
           <section className="rounded-3xl border border-[#172B25]/8 bg-white p-6">
             <h2 className="text-base font-bold text-[#172B25]">Minat Eksplorasi Anda</h2>
             <div className="mt-4 flex flex-wrap gap-2">
@@ -868,6 +870,77 @@ export function ProfileAndAuthView({
         />
       )}
     </div>
+  );
+}
+
+function BuyerOrdersPanel() {
+  const [orders] = useState<Array<Record<string, unknown>>>(() => {
+    try {
+      const raw = localStorage.getItem("explorepangkep.orders.v1");
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch {
+      return [];
+    }
+  });
+
+  if (orders.length === 0) return null;
+
+  const fmt = (n: unknown) => `Rp${Number(n || 0).toLocaleString("id-ID")}`;
+
+  return (
+    <section className="rounded-3xl border border-[#172B25]/8 bg-white p-6">
+      <h2 className="flex items-center gap-2 text-base font-bold text-[#172B25]">
+        <ShoppingBag className="h-4 w-4 text-[#047857]" />
+        Pesanan Saya
+      </h2>
+      <p className="mt-1 text-xs text-[#64748B]">
+        Riwayat pesanan dari perangkat ini, termasuk bukti bayar QRIS yang di-upload.
+      </p>
+      <div className="mt-4 space-y-2">
+        {orders.map((o, idx) => {
+          const proof = typeof o.proofImage === "string" ? o.proofImage : "";
+          const code = typeof o.code === "string" ? o.code : "-";
+          return (
+            <div
+              key={`${code}-${idx}`}
+              className="flex items-center gap-3 rounded-xl border border-[#172B25]/8 px-3.5 py-3"
+            >
+              {proof ? (
+                <img
+                  src={proof}
+                  alt={`Bukti bayar ${code}`}
+                  onError={imageFallbackHandler(PRODUCT_FALLBACK)}
+                  className="h-12 w-12 shrink-0 rounded-lg object-cover"
+                />
+              ) : (
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[#ECFDF5] text-[#047857]">
+                  <ShoppingBag className="h-5 w-5" />
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold text-[#172B25]">
+                  #{code} · {typeof o.storeName === "string" ? o.storeName : "-"}
+                </p>
+                <p className="truncate text-[11px] text-[#64748B]">
+                  {typeof o.itemsText === "string" ? o.itemsText : "-"}
+                </p>
+                <p className="text-[11px] text-[#64748B]">
+                  {o.paymentMethod === "qris" ? "QRIS Dinamis" : "Bayar Nanti (COD)"}
+                  {proof ? " · Bukti tersimpan" : " · Tanpa bukti (COD)"}
+                  {typeof o.createdAt === "string"
+                    ? ` · ${new Date(o.createdAt).toLocaleString("id-ID")}`
+                    : ""}
+                </p>
+              </div>
+              <p className="shrink-0 text-sm font-extrabold text-[#047857] tabular-nums">
+                {fmt(o.total)}
+              </p>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

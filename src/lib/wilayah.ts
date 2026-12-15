@@ -24,8 +24,8 @@ export interface Village {
 }
 
 const cache = new Map<string, Village[]>();
-const SESSION_PREFIX = "explorepangkep.villages.";
-const LOCAL_PREFIX = "explorepangkep.villages.local.";
+const SESSION_PREFIX = "explorepangkep_wilayah_7310.session.";
+const LOCAL_PREFIX = "explorepangkep_wilayah_7310.";
 const FETCH_TIMEOUT_MS = 5000;
 
 function typeFromCode(code: string): Village["type"] {

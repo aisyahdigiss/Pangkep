@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Pengaturan Turso Lokal — ExplorePangkep</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 20px;
+        font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+        color: #e2e8f0;
+        background:
+          radial-gradient(700px 420px at 12% 0%, rgba(13, 148, 136, 0.28), transparent 62%),
+          radial-gradient(640px 420px at 96% 12%, rgba(249, 115, 22, 0.18), transparent 55%),
+          #0b1120;
+      }
+      main {
+        width: min(100%, 560px);
+        padding: 28px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 28px;
+        background: rgba(255, 255, 255, 0.055);
+        backdrop-filter: blur(20px);
+        box-shadow: 0 28px 70px -30px rgba(0, 0, 0, 0.8);
+      }
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        color: #2dd4bf;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+      }
+      h1 { margin: 12px 0 8px; color: #f8fafc; font-size: 28px; line-height: 1.12; letter-spacing: -0.03em; }
+      p { margin: 0; color: #94a3b8; font-size: 14px; line-height: 1.65; }
+      #status {
+        margin-top: 18px;
+        padding: 13px 15px;
+        border: 1px solid rgba(45, 212, 191, 0.28);
+        border-radius: 16px;
+        background: rgba(13, 148, 136, 0.1);
+        color: #99f6e4;
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1.5;
+      }
+      form { display: grid; gap: 18px; margin-top: 22px; }
+      label { display: grid; gap: 8px; color: #f1f5f9; font-size: 13px; font-weight: 800; }
+      label span { color: #94a3b8; font-size: 12px; font-weight: 600; line-height: 1.5; }
+      .field-row { display: flex; gap: 8px; }
+      input {
+        width: 100%;
+        min-height: 50px;
+        padding: 0 15px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 15px;
+        background: rgba(255, 255, 255, 0.06);
+        color: #f8fafc;
+        font: inherit;
+        font-size: 14px;
+        outline: none;
+      }
+      input:focus { border-color: rgba(45, 212, 191, 0.7); box-shadow: 0 0 0 4px rgba(13, 148, 136, 0.18); }
+      .toggle {
+        flex: 0 0 auto;
+        min-height: 50px;
+        padding: 0 14px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 15px;
+        background: rgba(255, 255, 255, 0.07);
+        color: #e2e8f0;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 800;
+        cursor: pointer;
+      }
+      .toggle:hover { background: rgba(255, 255, 255, 0.12); }
+      button[type="submit"] {
+        min-height: 52px;
+        border: 0;
+        border-radius: 16px;
+        background: linear-gradient(135deg, #14b8a6, #0d9488);
+        color: white;
+        font: inherit;
+        font-size: 14px;
+        font-weight: 800;
+        cursor: pointer;
+        box-shadow: 0 18px 36px -16px rgba(13, 148, 136, 0.9);
+      }
+      button[type="submit"]:hover { filter: brightness(1.08); }
+      button[type="submit"]:disabled { opacity: 0.55; cursor: wait; }
+      #message { display: none; padding: 14px 15px; border-radius: 16px; font-size: 13px; font-weight: 700; line-height: 1.55; }
+      #message.success { display: block; border: 1px solid rgba(52, 211, 153, 0.35); background: rgba(6, 95, 70, 0.28); color: #a7f3d0; }
+      #message.error { display: block; border: 1px solid rgba(248, 113, 113, 0.4); background: rgba(127, 29, 29, 0.3); color: #fecaca; }
+      .open-app {
+        display: none;
+        margin-top: 14px;
+        min-height: 48px;
+        align-items: center;
+        justify-content: center;
+        border-radius: 15px;
+        border: 1px solid rgba(251, 146, 60, 0.45);
+        color: #fdba74;
+        font-size: 13px;
+        font-weight: 800;
+        text-decoration: none;
+      }
+      .open-app.visible { display: inline-flex; width: 100%; }
+      .note { margin-top: 18px; color: #64748b; font-size: 12px; line-height: 1.6; }
+      code { color: #99f6e4; font-family: ui-monospace, monospace; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <span class="eyebrow">Mode lokal saja</span>
+      <h1>Hubungkan Turso ExplorePangkep</h1>
+      <p>Masukkan URL database dan token Turso Anda. Keduanya disimpan hanya di file <code>.env</code> pada komputer ini dan tidak ditampilkan lagi setelah tersimpan.</p>
+
+      <div id="status" role="status">Memeriksa status konfigurasi…</div>
+
+      <form id="turso-form" autocomplete="off">
+        <label>
+          TURSO_DATABASE_URL
+          <input id="database-url" name="databaseUrl" type="url" required spellcheck="false" autocomplete="off" placeholder="libsql://nama-database-anda.turso.io" />
+          <span>Contoh: <code>libsql://explorepangkep-xxxxxx.aws-ap-southeast-1.turso.io</code></span>
+        </label>
+
+        <label>
+          TURSO_AUTH_TOKEN
+          <span class="field-row">
+            <input id="auth-token" name="authToken" type="password" required spellcheck="false" autocomplete="off" placeholder="Tempel token Turso Anda di sini" />
+            <button class="toggle" id="toggle-token" type="button">Lihat</button>
+          </span>
+          <span>Token tersembunyi secara default. Jangan tempel token di chat.</span>
+        </label>
+
+        <div id="message" role="alert"></div>
+        <button id="submit-button" type="submit">Uji Koneksi &amp; Simpan</button>
+      </form>
+
+      <a class="open-app" id="open-app" href="/">Buka ExplorePangkep</a>
+      <p class="note">Halaman ini hanya aktif saat server berjalan di localhost. File <code>.env</code> sudah masuk daftar ignore Git, jadi URL dan token tidak ikut ter-push ke GitHub.</p>
+    </main>
+
+    <script>
+      const form = document.getElementById("turso-form");
+      const urlInput = document.getElementById("database-url");
+      const tokenInput = document.getElementById("auth-token");
+      const toggleButton = document.getElementById("toggle-token");
+      const submitButton = document.getElementById("submit-button");
+      const statusBox = document.getElementById("status");
+      const messageBox = document.getElementById("message");
+      const openAppLink = document.getElementById("open-app");
+
+      function showMessage(text, type) {
+        messageBox.textContent = text;
+        messageBox.className = type;
+      }
+
+      async function refreshStatus() {
+        try {
+          const response = await fetch("/api/local/turso-config", { cache: "no-store" });
+          const data = await response.json();
+          if (!response.ok) throw new Error("status");
+          statusBox.textContent = data.configured
+            ? "Turso sudah tersimpan di .env lokal. Isi form hanya jika Anda ingin mengganti URL atau token."
+            : "Belum ada konfigurasi Turso. Server masih menggunakan database SQLite lokal.";
+        } catch {
+          statusBox.textContent = "Status tidak dapat dimuat. Pastikan halaman ini dibuka dari localhost.";
+        }
+      }
+
+      toggleButton.addEventListener("click", () => {
+        const show = tokenInput.type === "password";
+        tokenInput.type = show ? "text" : "password";
+        toggleButton.textContent = show ? "Sembunyikan" : "Lihat";
+        tokenInput.focus();
+      });
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        messageBox.className = "";
+        submitButton.disabled = true;
+        submitButton.textContent = "Menguji koneksi…";
+
+        try {
+          const response = await fetch("/api/local/turso-config", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              databaseUrl: urlInput.value.trim(),
+              authToken: tokenInput.value.trim(),
+            }),
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            throw new Error(data.error || "Konfigurasi Turso gagal disimpan.");
+          }
+
+          urlInput.value = "";
+          tokenInput.value = "";
+          tokenInput.type = "password";
+          toggleButton.textContent = "Lihat";
+          showMessage("Berhasil. URL dan token tersimpan di .env lokal, lalu form dikosongkan demi keamanan.", "success");
+          openAppLink.classList.add("visible");
+          await refreshStatus();
+        } catch (error) {
+          showMessage(error.message || "Konfigurasi Turso gagal disimpan.", "error");
+        } finally {
+          submitButton.disabled = false;
+          submitButton.textContent = "Uji Koneksi & Simpan";
+        }
+      });
+
+      refreshStatus();
+    </script>
+  </body>
+</html>

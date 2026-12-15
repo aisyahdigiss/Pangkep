@@ -3,6 +3,56 @@ import crypto from "node:crypto";
 
 let client: Client | null = null;
 
+function createDbClient(url: string, authToken?: string): Client {
+  return createClient({
+    url,
+    authToken: authToken || undefined,
+  });
+}
+
+function resetCachedClient() {
+  if (client) {
+    try {
+      client.close();
+    } catch {
+      // Ignore close errors when replacing the cached client.
+    }
+    client = null;
+  }
+}
+
+export function getTursoConfigStatus(): { configured: boolean; hasToken: boolean } {
+  return {
+    configured: Boolean(process.env.TURSO_DATABASE_URL?.trim()),
+    hasToken: Boolean(process.env.TURSO_AUTH_TOKEN?.trim()),
+  };
+}
+
+export async function testTursoConnection(url: string, authToken: string): Promise<void> {
+  const testClient = createDbClient(url, authToken);
+  try {
+    await testClient.execute("SELECT 1");
+  } finally {
+    try {
+      testClient.close();
+    } catch {
+      // Ignore close errors after the connection test.
+    }
+  }
+}
+
+export function applyTursoConfig(url: string, authToken: string): void {
+  process.env.TURSO_DATABASE_URL = url;
+  process.env.TURSO_AUTH_TOKEN = authToken;
+  resetCachedClient();
+}
+
+export function clearTursoConfig(): void {
+  delete process.env.TURSO_DATABASE_URL;
+  delete process.env.TURSO_AUTH_TOKEN;
+  resetCachedClient();
+}
+
 export function getDb(): Client {
   if (client) return client;
 
@@ -10,10 +60,7 @@ export function getDb(): Client {
   const authToken = process.env.TURSO_AUTH_TOKEN?.trim();
 
   if (url) {
-    client = createClient({
-      url,
-      authToken: authToken || undefined,
-    });
+    client = createDbClient(url, authToken || undefined);
   } else {
     client = createClient({
       url: "file:pangkep-local.db",

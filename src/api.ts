@@ -1,6 +1,7 @@
 import type {
   Category,
   Contribution,
+  GalleryPhoto,
   ItineraryDay,
   Place,
   Product,
@@ -244,6 +245,33 @@ export const api = {
 
   deleteItinerary: (id: number) =>
     apiFetch<{ message: string }>(`/api/itineraries/${id}`, {
+      method: "DELETE",
+    }),
+
+  getGallery: (params: { region?: string; q?: string } = {}) => {
+    const sp = new URLSearchParams();
+    if (params.region) sp.set("region", params.region);
+    if (params.q) sp.set("q", params.q);
+    const qs = sp.toString();
+    return apiFetch<{ photos: GalleryPhoto[] }>(
+      `/api/gallery${qs ? `?${qs}` : ""}`
+    );
+  },
+
+  uploadGalleryPhoto: (payload: {
+    title: string;
+    caption?: string;
+    region?: string;
+    placeId?: number | null;
+    imageDataUrl: string;
+  }) =>
+    apiFetch<{ message: string; photo: GalleryPhoto }>("/api/gallery", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteGalleryPhoto: (id: number) =>
+    apiFetch<{ message: string }>(`/api/gallery/${id}`, {
       method: "DELETE",
     }),
 

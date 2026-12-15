@@ -8,6 +8,7 @@ import {
   Heart,
   HelpCircle,
   Home,
+  Images,
   Info,
   Instagram,
   Map as MapIcon,
@@ -26,8 +27,10 @@ import { AdminDashboardView } from "./components/AdminDashboardView";
 import { AssistantView } from "./components/AssistantView";
 import { CommunityContributeView } from "./components/CommunityContributeView";
 import { CultureEventsView } from "./components/CultureEventsView";
+import { DaengUdaMascot } from "./components/DaengUdaMascot";
 import { ExploreMapView } from "./components/ExploreMapView";
 import { ExploreView } from "./components/ExploreView";
+import { GalleryView } from "./components/GalleryView";
 import { HomeView } from "./components/HomeView";
 import { ItineraryPlannerView } from "./components/ItineraryPlannerView";
 import { PlaceDetailView } from "./components/PlaceDetailView";
@@ -71,6 +74,7 @@ const VALID_PAGES: AppPage[] = [
   "detail",
   "assistant",
   "culture",
+  "gallery",
   "contribute",
   "profile",
   "auth",
@@ -419,6 +423,7 @@ export default function App() {
   };
 
   const mobileExtraLinks: { id: AppPage; label: string; icon: typeof Calendar }[] = [
+    { id: "gallery", label: "Galeri Pangkep", icon: Images },
     { id: "culture", label: "Budaya & Event", icon: Calendar },
     { id: "assistant", label: "Smart Travel Assistant", icon: Sparkles },
     { id: "favorites", label: `Favorit (${favoriteIds.length})`, icon: Heart },
@@ -442,13 +447,14 @@ export default function App() {
           </button>
 
           {/* Zone 2: Single-Line Navigation Links */}
-          <nav aria-label="Navigasi utama desktop" className="hidden items-center gap-5 text-sm font-semibold text-[#64748B] lg:flex">
+          <nav aria-label="Navigasi utama desktop" className="hidden items-center gap-4 text-sm font-semibold text-[#64748B] lg:flex xl:gap-5">
             {[
               { id: "home", label: "Beranda" },
               { id: "explore", label: "Jelajah" },
               { id: "map", label: "Peta" },
               { id: "itinerary", label: "Itinerary" },
               { id: "culture", label: "Budaya" },
+              { id: "gallery", label: "Galeri" },
               { id: "assistant", label: "Asisten AI" },
             ].map((item) => {
               const active =
@@ -547,7 +553,7 @@ export default function App() {
 
       {/* Main Content Container */}
       <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:px-8 lg:pt-8">
-        {["culture", "favorites", "contribute", "about", "help", "admin"].includes(page) && (
+        {["culture", "gallery", "favorites", "contribute", "about", "help", "admin"].includes(page) && (
           <div className="mb-4">
             <button
               type="button"
@@ -644,6 +650,16 @@ export default function App() {
 
             {page === "assistant" && (
               <AssistantView onSelectPlace={handleSelectPlace} />
+            )}
+
+            {page === "gallery" && (
+              <GalleryView
+                places={places}
+                regions={regions}
+                user={user}
+                onRequireAuth={() => navigate("auth")}
+                onNotify={notify}
+              />
             )}
 
             {page === "culture" && (
@@ -751,6 +767,9 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs font-semibold text-[#64748B]">
+            <button type="button" onClick={() => navigate("gallery")} className="hover:text-[#075B43]">
+              Galeri Pangkep
+            </button>
             <button type="button" onClick={() => navigate("culture")} className="hover:text-[#075B43]">
               Budaya &amp; Event
             </button>
@@ -775,6 +794,9 @@ export default function App() {
           </div>
         </div>
       </footer>
+
+      {/* Interactive Mascot: Daeng Uda */}
+      <DaengUdaMascot onNavigate={navigate} />
 
       {/* Mobile Bottom Navigation (5 items exact match to prompt) */}
       <nav

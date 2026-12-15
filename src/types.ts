@@ -6,6 +6,7 @@ export type AppPage =
   | "map"
   | "itinerary"
   | "culture"
+  | "gallery"
   | "profile"
   | "detail"
   | "favorites"
@@ -194,6 +195,20 @@ export interface UserProfile {
   preferences: string[];
   umkm?: UmkmProfile | null;
   created_at?: string;
+}
+
+export interface GalleryPhoto {
+  id: number;
+  user_id: number | null;
+  uploader_name: string;
+  title: string;
+  caption: string;
+  region: string;
+  place_id: number | null;
+  place_name?: string | null;
+  image_url: string;
+  status: string;
+  created_at: string;
 }
 
 export interface Contribution {

@@ -199,6 +199,19 @@ const SCHEMA_STATEMENTS = [
     is_available INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (umkm_id) REFERENCES umkm_profiles(id) ON DELETE CASCADE
+  )`,
+  `CREATE TABLE IF NOT EXISTS gallery_photos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER,
+    uploader_name TEXT NOT NULL,
+    title TEXT NOT NULL,
+    caption TEXT NOT NULL DEFAULT '',
+    region TEXT NOT NULL DEFAULT 'Pangkep',
+    place_id INTEGER,
+    image_url TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'approved',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
   )`
 ];
 
@@ -960,6 +973,55 @@ export async function initializeDatabase(): Promise<void> {
       } catch {
         // ignore
       }
+    }
+  }
+
+  // Demo gallery photos so the gallery is not empty on first run
+  const galleryCount = await db.execute("SELECT COUNT(*) as cnt FROM gallery_photos");
+  if (Number(galleryCount.rows[0]?.cnt ?? 0) === 0) {
+    const demoPhotos = [
+      {
+        title: "Kabut Pagi di Rammang-Rammang",
+        caption: "Menara karst Rammang-Rammang saat pagi hari, salah satu lanskap ikonik Kabupaten Pangkep.",
+        region: "Balocci",
+        image_url: IMG_KARST,
+      },
+      {
+        title: "Pulau Camba-Cambang dari Dekat",
+        caption: "Air laut jernih dan pasir putih gugusan Kepulauan Spermonde yang bisa dicapai dari Dermaga Maccini Baji.",
+        region: "Liukang Tupabbiring",
+        image_url: IMG_MARINE,
+      },
+      {
+        title: "Warisan Karst Geopark Maros-Pangkep",
+        caption: "Dinding karst prasejarah dan gua yang menjadi bagian Geopark Maros-Pangkep.",
+        region: "Balocci",
+        image_url: IMG_GEOPARK,
+      },
+      {
+        title: "Sop Saudara Khas Pangkep",
+        caption: "Semangkuk Sop Saudara hangat yang menjadi kuliner legendaris di Pangkajene.",
+        region: "Pangkajene",
+        image_url: IMG_CULINARY,
+      },
+      {
+        title: "Kriya Dange UMKM Mandalle",
+        caption: "Proses pembuatan kue dange, camilan khas Pangkep dari tepung sagu.",
+        region: "Mandalle",
+        image_url: IMG_UMKM,
+      },
+    ];
+    for (const photo of demoPhotos) {
+      await db.execute({
+        sql: "INSERT INTO gallery_photos (user_id, uploader_name, title, caption, region, place_id, image_url, status) VALUES (NULL, ?, ?, ?, ?, NULL, ?, 'approved')",
+        args: [
+          "Tim ExplorePangkep",
+          photo.title,
+          photo.caption,
+          photo.region,
+          photo.image_url,
+        ],
+      });
     }
   }
 

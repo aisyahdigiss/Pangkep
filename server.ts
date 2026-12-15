@@ -335,7 +335,7 @@ export async function createApp() {
   await initializeDatabase();
 
   const app = express();
-  app.use(express.json({ limit: "2mb" }));
+  app.use(express.json({ limit: "8mb" }));
 
   // Health
   app.get("/api/health", (_req, res) => {
@@ -1094,6 +1094,156 @@ export async function createApp() {
     } catch (err) {
       console.error("Create contribution error:", err);
       res.status(500).json({ error: "Gagal mengirim kontribusi." });
+    }
+  });
+
+  // Community Gallery (photos of Pangkep beauty)
+  function mapGalleryRow(row: Record<string, unknown>) {
+    return {
+      id: Number(row.id),
+      user_id: row.user_id == null ? null : Number(row.user_id),
+      uploader_name: String(row.uploader_name ?? "Pengguna"),
+      title: String(row.title ?? ""),
+      caption: String(row.caption ?? ""),
+      region: String(row.region ?? "Pangkep"),
+      place_id: row.place_id == null ? null : Number(row.place_id),
+      place_name: row.place_name == null ? null : String(row.place_name),
+      image_url: String(row.image_url ?? ""),
+      status: String(row.status ?? "approved"),
+      created_at: String(row.created_at ?? ""),
+    };
+  }
+
+  app.get("/api/gallery", async (req, res) => {
+    try {
+      const db = getDb();
+      const region = typeof req.query.region === "string" ? req.query.region.trim() : "";
+      const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+      const where: string[] = ["g.status = 'approved'"];
+      const args: (string | number)[] = [];
+      if (region && region !== "all") {
+        where.push("g.region = ?");
+        args.push(region);
+      }
+      if (q) {
+        const like = `%${q}%`;
+        where.push(
+          "(g.title LIKE ? OR g.caption LIKE ? OR g.uploader_name LIKE ? OR g.region LIKE ?)"
+        );
+        args.push(like, like, like, like);
+      }
+      const result = await db.execute({
+        sql: `SELECT g.*, p.name AS place_name
+              FROM gallery_photos g
+              LEFT JOIN places p ON p.id = g.place_id
+              WHERE ${where.join(" AND ")}
+              ORDER BY g.id DESC
+              LIMIT 200`,
+        args,
+      });
+      res.json({
+        photos: result.rows.map((r) => mapGalleryRow(r as Record<string, unknown>)),
+      });
+    } catch (err) {
+      console.error("Gallery query error:", err);
+      res.status(500).json({ error: "Gagal memuat galeri." });
+    }
+  });
+
+  app.post("/api/gallery", requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const { title, caption, region, placeId, imageDataUrl } = req.body ?? {};
+      if (typeof title !== "string" || title.trim().length < 3) {
+        res.status(400).json({ error: "Judul foto minimal 3 karakter." });
+        return;
+      }
+      if (typeof imageDataUrl !== "string") {
+        res.status(400).json({ error: "Pilih file gambar terlebih dahulu." });
+        return;
+      }
+      const match = imageDataUrl.match(
+        /^data:image\/(jpeg|jpg|png|webp|gif);base64,([A-Za-z0-9+/=]+)$/
+      );
+      if (!match) {
+        res.status(400).json({
+          error: "Format gambar tidak didukung. Gunakan JPG, PNG, WEBP, atau GIF.",
+        });
+        return;
+      }
+      const base64 = match[2];
+      const approxBytes = Math.floor((base64.length * 3) / 4);
+      if (approxBytes > 4 * 1024 * 1024) {
+        res.status(400).json({ error: "Ukuran gambar maksimal 4 MB setelah dikompresi." });
+        return;
+      }
+
+      const db = getDb();
+      const name = req.auth?.name || "Pengguna";
+      const cleanCaption =
+        typeof caption === "string" ? caption.trim().slice(0, 600) : "";
+      const cleanRegion =
+        typeof region === "string" && region.trim() ? region.trim().slice(0, 60) : "Pangkep";
+      const cleanPlaceId =
+        placeId !== undefined && placeId !== null && placeId !== "" && Number.isFinite(Number(placeId))
+          ? Number(placeId)
+          : null;
+
+      const inserted = await db.execute({
+        sql: `INSERT INTO gallery_photos (user_id, uploader_name, title, caption, region, place_id, image_url, status)
+              VALUES (?, ?, ?, ?, ?, ?, ?, 'approved')`,
+        args: [
+          req.auth!.userId,
+          name.slice(0, 80),
+          title.trim().slice(0, 120),
+          cleanCaption,
+          cleanRegion,
+          cleanPlaceId,
+          imageDataUrl,
+        ],
+      });
+
+      const newRow = await db.execute({
+        sql: `SELECT g.*, p.name AS place_name
+              FROM gallery_photos g
+              LEFT JOIN places p ON p.id = g.place_id
+              WHERE g.id = ?`,
+        args: [Number(inserted.lastInsertRowid)],
+      });
+
+      res.status(201).json({
+        message: "Foto berhasil ditambahkan ke galeri.",
+        photo: mapGalleryRow(newRow.rows[0] as Record<string, unknown>),
+      });
+    } catch (err) {
+      console.error("Gallery upload error:", err);
+      res.status(500).json({ error: "Gagal mengunggah foto ke galeri." });
+    }
+  });
+
+  app.delete("/api/gallery/:id", requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      const db = getDb();
+      const found = await db.execute({
+        sql: "SELECT id, user_id FROM gallery_photos WHERE id = ?",
+        args: [id],
+      });
+      const photo = found.rows[0];
+      if (!photo) {
+        res.status(404).json({ error: "Foto tidak ditemukan." });
+        return;
+      }
+      const ownerId = photo.user_id == null ? null : Number(photo.user_id);
+      const isAdmin = req.auth!.role === "admin";
+      if (!isAdmin && ownerId !== req.auth!.userId) {
+        res.status(403).json({ error: "Anda hanya dapat menghapus foto milik sendiri." });
+        return;
+      }
+      await db.execute({ sql: "DELETE FROM gallery_photos WHERE id = ?", args: [id] });
+      res.json({ message: "Foto dihapus dari galeri." });
+    } catch (err) {
+      console.error("Gallery delete error:", err);
+      res.status(500).json({ error: "Gagal menghapus foto." });
     }
   });
 

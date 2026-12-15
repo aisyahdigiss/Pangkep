@@ -318,6 +318,21 @@ export async function initializeDatabase(): Promise<void> {
     // Column already exists
   }
 
+  // Event date range + time + story region (admin CRUD, idempotent)
+  for (const [table, col, def] of [
+    ["events", "start_date", "TEXT"],
+    ["events", "end_date", "TEXT"],
+    ["events", "event_time", "TEXT"],
+    ["stories", "region", "TEXT"],
+    ["stories", "meaning", "TEXT"],
+  ] as const) {
+    try {
+      await db.execute(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+    } catch {
+      // Column already exists
+    }
+  }
+
   // UMKM village / payment columns (idempotent migrations)
   for (const [table, col, def] of [
     ["umkm_profiles", "village", "TEXT"],

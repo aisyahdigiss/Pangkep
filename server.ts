@@ -476,6 +476,9 @@ function mapEventRow(row: Record<string, unknown>) {
     title: String(row.title ?? ""),
     category: String(row.category ?? "Festival & Budaya"),
     event_date: String(row.event_date ?? ""),
+    start_date: String(row.start_date ?? ""),
+    end_date: String(row.end_date ?? ""),
+    event_time: String(row.event_time ?? ""),
     location: String(row.location ?? ""),
     region: String(row.region ?? ""),
     image_url: String(row.image_url ?? ""),
@@ -708,6 +711,16 @@ export async function createApp() {
         .map((r) => mapUmkmProfile(r as Record<string, unknown>))
         .filter(Boolean);
 
+      const siteSettingsRes = await db.execute(
+        "SELECT key, value FROM app_settings WHERE key LIKE 'site_%'"
+      );
+      const siteSettings: Record<string, string> = {};
+      for (const r of siteSettingsRes.rows) {
+        siteSettings[String(r.key)] = String(r.value ?? "");
+      }
+      const districtOverridesRes = await db.execute(
+        "SELECT value FROM app_settings WHERE key = 'site_district_overrides'"
+      ).catch(() => ({ rows: [] as Array<Record<string, unknown>> }));
       res.json({
         dbMode: isUsingRemoteTurso() ? "turso" : "local",
         categories: categoriesRes.rows,
@@ -716,6 +729,10 @@ export async function createApp() {
         events: eventsRes.rows.map((r) => mapEventRow(r as Record<string, unknown>)),
         regions,
         umkmStores,
+        siteSettings,
+        districtOverrides: districtOverridesRes.rows[0]?.value
+          ? JSON.parse(String(districtOverridesRes.rows[0].value))
+          : {},
       });
     } catch (err) {
       logServerError("Bootstrap error:", err);

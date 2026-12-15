@@ -276,7 +276,7 @@ const DESTINATIONS: DestinationRefresh[] = [
     summary:
       "Lanskap aliran air bendungan bertingkat yang luas berlatar perbukitan hijau sejuk dan hutan asri.",
     description:
-      "Lanskap aliran air bendungan bertingkat yang luas berlatar perbukitan hijau sejuk dan hutan asri. Aliran sungai bertingkat yang jernih dan luas berbatar perbukitan hijau subur menciptakan suasana sejuk dan menenangkan, terutama di sore hari yang hangat saat cahaya menyinari permukaan air.",
+      "Lanskap aliran air bendungan bertingkat yang luas berlatar perbukitan hijau sejuk dan hutan asri. Aliran sungai bertingkat yang jernih dan luas berlatar perbukitan hijau subur menciptakan suasana sejuk dan menenangkan, terutama di sore hari yang hangat saat cahaya menyinari permukaan air.",
     opening_hours: "07.00 - 17.30 WITA",
     ticket_info: "Gratis - Rp5.000 (parkir)",
     estimated_cost_idr: 5000,

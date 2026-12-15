@@ -4,9 +4,11 @@ import {
   CHAT_TOPICS,
   appendMessage,
   createSession,
+  countUnreadAdmin,
   fmtTimeWita,
   fmtWita,
   getMySessionId,
+  markVisitorRead,
   readSessions,
   smartAutoReply,
   subscribeSessions,
@@ -57,6 +59,7 @@ export function LiveChatDrawer({ open, onClose, onMarkRead, onNavigate }: LiveCh
   }, []);
 
   // Sinkron real-time: storage event + BroadcastChannel + polling di lib.
+  // Sekalian tandai balasan admin sudah dibaca agar badge tidak muncul lagi.
   useEffect(() => {
     if (!open) return;
     const sync = () => {
@@ -66,6 +69,7 @@ export function LiveChatDrawer({ open, onClose, onMarkRead, onNavigate }: LiveCh
       if (mine) {
         setSession(mine);
         setStarted(true);
+        if (countUnreadAdmin(mine) > 0) markVisitorRead(mine.id);
         onMarkRead();
       }
     };

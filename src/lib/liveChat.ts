@@ -214,6 +214,14 @@ export function adminReply(sessionId: string, text: string): ChatSession[] {
   });
 }
 
+/** Tandai balasan admin sudah dibaca pengunjung (badge hilang permanen). */
+export function markVisitorRead(sessionId: string): ChatSession[] {
+  return mutateSession(sessionId, (s) => ({
+    ...s,
+    visitorSeenAt: new Date().toISOString(),
+  }));
+}
+
 export function markSessionDone(sessionId: string): ChatSession[] {
   return mutateSession(sessionId, (s) => ({
     ...s,

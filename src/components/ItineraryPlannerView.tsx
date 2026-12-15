@@ -7,18 +7,18 @@ import {
   Calendar,
   Car,
   Check,
+  ChevronDown,
   Clock,
   Edit3,
-  ExternalLink,
   Landmark,
   LayoutGrid,
-  MapPin,
   Mountain,
   Navigation,
   Plus,
   Route,
   Save,
   Share2,
+  SlidersHorizontal,
   Trash2,
   Users,
   Utensils,
@@ -38,6 +38,7 @@ import type {
 import {
   getGoogleMapsMultiStopUrl,
   getGoogleMapsNavigateUrl,
+  haversineKm,
 } from "../utils/maps";
 
 interface ItineraryPlannerViewProps {
@@ -80,9 +81,9 @@ const INTEREST_TILES = [
     id: "budaya",
     label: "Budaya",
     icon: Landmark,
-    bg: "bg-[#EDE9FE]",
-    fg: "text-[#6D28D9]",
-    ring: "ring-[#6D28D9]",
+    bg: "bg-[#CCFBF1]",
+    fg: "text-[#0F766E]",
+    ring: "ring-[#0F766E]",
   },
   {
     id: "keluarga",
@@ -113,24 +114,13 @@ function formatDayDate(startDateStr: string, dayOffsetZeroBased: number): string
   });
 }
 
-function haversineClient(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const R = 6371;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
-  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
-}
-
 function recalculateDayMetrics(day: ItineraryDay): ItineraryDay {
   const base = { lat: -4.8372, lng: 119.5528 };
   let totalDist = 0;
   let totalCost = 0;
   let prev = base;
   const stops = day.stops.map((s) => {
-    const dist = haversineClient(prev.lat, prev.lng, s.lat, s.lng);
+    const dist = haversineKm(prev.lat, prev.lng, s.lat, s.lng);
     const travelMin = Math.max(10, Math.round((dist / 35) * 60) + 5);
     totalDist = Math.round((totalDist + dist) * 10) / 10;
     totalCost += s.estimatedCostIdr || 0;
@@ -183,6 +173,7 @@ export function ItineraryPlannerView({
   const [days, setDays] = useState<ItineraryDay[]>([]);
   const [activeDay, setActiveDay] = useState<number>(1);
   const [isEditing, setIsEditing] = useState<boolean>(false);
+  const [prefsOpen, setPrefsOpen] = useState<boolean>(false);
   const [generating, setGenerating] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
   const [lastShareCode, setLastShareCode] = useState<string | null>(null);
@@ -272,6 +263,33 @@ export function ItineraryPlannerView({
     () => days.find((d) => d.day === activeDay) || days[0] || null,
     [days, activeDay]
   );
+
+  // Kuliner UMKM terdekat dari titik awal rute hari yang aktif
+  const nearbyUmkm = useMemo(() => {
+    if (!currentDayObj || currentDayObj.stops.length === 0) return [];
+    const routeIds = new Set(currentDayObj.stops.map((s) => s.placeId));
+    const anchor = currentDayObj.stops[0];
+    return places
+      .filter((p) => (p.kind === "umkm" || p.kind === "culinary") && !routeIds.has(p.id))
+      .map((p) => ({
+        place: p,
+        distanceKm: haversineKm(anchor.lat, anchor.lng, p.lat, p.lng),
+      }))
+      .sort((a, b) => a.distanceKm - b.distanceKm)
+      .slice(0, 3);
+  }, [places, currentDayObj]);
+
+  const handleOrderViaDraiv = async (place: Place) => {
+    const payload = `${place.name} — ${place.address}, Kec. ${place.region}`;
+    const info =
+      "Pengantaran diproses lewat aplikasi Draiv Pangkep bersama kurir lokal. Pesanan tidak diproses di dalam ExplorePangkep.";
+    try {
+      await navigator.clipboard.writeText(payload);
+      onNotify(`Nama usaha dan alamat disalin. ${info}`, "success");
+    } catch {
+      onNotify(`${payload}. ${info}`, "success");
+    }
+  };
 
   const grandTotalCost = useMemo(
     () => days.reduce((sum, d) => sum + d.totalEstimatedCostIdr, 0),
@@ -395,7 +413,7 @@ export function ItineraryPlannerView({
 
     if (coords.length > 1) {
       L.polyline(coords, {
-        color: "#0284C7",
+        color: "#059669",
         weight: 3.5,
         dashArray: "7 7",
         opacity: 0.9,
@@ -444,6 +462,7 @@ export function ItineraryPlannerView({
       setDays(res.days);
       setActiveDay(1);
       setTripTitle(`ExplorePangkep ${effectiveDays} Hari`);
+      setPrefsOpen(false);
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : "Gagal menyusun itinerary",
@@ -509,19 +528,21 @@ export function ItineraryPlannerView({
     );
   };
 
+  const buildSavePayload = () => ({
+    title: tripTitle.trim() || `ExplorePangkep ${days.length} Hari`,
+    durationDays: days.length,
+    startDate: startDate || null,
+    budgetTier,
+    interests,
+    days,
+    totalEstimatedCostIdr: budgetBreakdown.grandEstimate || grandTotalCost,
+  });
+
   const handleSaveTrip = async () => {
     if (days.length === 0) return;
     setSaving(true);
     try {
-      const res = await api.saveItinerary({
-        title: tripTitle.trim() || `ExplorePangkep ${days.length} Hari`,
-        durationDays: days.length,
-        startDate: startDate || null,
-        budgetTier,
-        interests,
-        days,
-        totalEstimatedCostIdr: budgetBreakdown.grandEstimate || grandTotalCost,
-      });
+      const res = await api.saveItinerary(buildSavePayload());
       setLastShareCode(res.shareCode);
       onNotify(`${res.message} Kode berbagi: ${res.shareCode}`, "success");
       if (user) {
@@ -539,15 +560,7 @@ export function ItineraryPlannerView({
     let code = lastShareCode;
     if (!code && days.length > 0) {
       try {
-        const res = await api.saveItinerary({
-          title: tripTitle.trim() || `ExplorePangkep ${days.length} Hari`,
-          durationDays: days.length,
-          startDate: startDate || null,
-          budgetTier,
-          interests,
-          days,
-          totalEstimatedCostIdr: budgetBreakdown.grandEstimate || grandTotalCost,
-        });
+        const res = await api.saveItinerary(buildSavePayload());
         code = res.shareCode;
         setLastShareCode(code);
       } catch {
@@ -560,11 +573,13 @@ export function ItineraryPlannerView({
       startDate ? `Tanggal Mulai: ${formatDayDate(startDate, 0)}` : "",
       `Estimasi Total (${travelers} orang): Rp${budgetBreakdown.grandEstimate.toLocaleString("id-ID")}`,
       code ? `Kode Berbagi ExplorePangkep: ${code}` : "",
-      ...days.map(
-        (d, i) =>
-          `\nHari ${d.day}${formatDayDate(startDate, i) ? ` · ${formatDayDate(startDate, i)}` : ""} (${d.theme}):\n` +
+      ...days.map((d, i) => {
+        const date = formatDayDate(startDate, i);
+        return (
+          `\nHari ${d.day}${date ? ` · ${date}` : ""} (${d.theme}):\n` +
           d.stops.map((s, idx) => `${idx + 1}. ${s.startTime} - ${s.name} (Kec. ${s.region})`).join("\n")
-      ),
+        );
+      }),
     ]
       .filter(Boolean)
       .join("\n");
@@ -602,42 +617,103 @@ export function ItineraryPlannerView({
   };
 
   return (
-    <div className="space-y-8 pb-12">
+    <div className="space-y-6 pb-12">
       {/* Header */}
-      <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+      <div className="space-y-4">
         <div>
-          <span className="text-xs font-semibold text-[#075B43]">
+          <span className="text-[11px] font-bold tracking-wide text-[#047857] uppercase">
             Fitur Unggulan · ExplorePangkep
           </span>
-          <h1 className="mt-0.5 text-2xl font-extrabold tracking-tight text-[#172B25] md:text-3xl">
-            Smart Itinerary &amp; Travel Budget Estimator
+          <h1 className="mt-1 text-xl font-extrabold tracking-tight text-[#172B25] sm:text-2xl md:text-3xl">
+            Itinerary &amp; Estimasi Anggaran
           </h1>
-          <p className="mt-1 max-w-2xl text-sm text-[#64748B]">
-            Tentukan tanggal perjalanan, durasi, minat wisata, serta hitung rincian anggaran secara transparan.
+          <p className="mt-1.5 max-w-xl text-xs leading-relaxed text-[#64748B] sm:text-sm">
+            Atur durasi dan minat wisata, lalu lihat rute serta perkiraan biaya perjalanan Anda.
           </p>
         </div>
 
-        <form onSubmit={handleLoadShared} className="flex items-center gap-2">
+        <form onSubmit={handleLoadShared} className="flex w-full items-center gap-2 sm:w-auto">
           <input
             type="text"
             value={shareLookupCode}
             onChange={(e) => setShareLookupCode(e.target.value)}
             placeholder="Buka kode berbagi (PKP-...)"
-            className="h-11 w-48 rounded-xl border border-[#172B25]/12 bg-white px-3 text-xs font-medium text-[#172B25] focus:border-[#075B43] focus:outline-none"
+            className="h-11 min-w-0 flex-1 rounded-xl border border-[#172B25]/12 bg-white px-3.5 text-xs font-medium text-[#172B25] focus:border-[#075B43] focus:outline-none sm:w-52 sm:flex-none"
           />
           <button
             type="submit"
-            className="h-11 rounded-xl border border-[#172B25]/12 bg-white px-4 text-xs font-semibold text-[#172B25] hover:bg-[#EAF4EF]"
+            className="h-11 shrink-0 rounded-xl border border-[#172B25]/12 bg-white px-4 text-xs font-semibold text-[#172B25] transition-colors hover:bg-[#EAF4EF]"
           >
             Buka
           </button>
         </form>
       </div>
 
-      {/* Main Split */}
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-        {/* Left Configurator */}
-        <aside className="space-y-5 rounded-3xl border border-[#172B25]/8 bg-white p-6 lg:col-span-4 lg:self-start">
+      <div className="space-y-6">
+        {/* Collapsible Preferences */}
+        <section className="overflow-hidden rounded-3xl border border-[#172B25]/8 bg-white">
+          <button
+            type="button"
+            onClick={() => setPrefsOpen((v) => !v)}
+            aria-expanded={prefsOpen}
+            className="flex w-full items-center justify-between gap-3 px-4 py-4 text-left transition-colors hover:bg-[#FAFAFC] sm:px-6"
+          >
+            <span className="flex min-w-0 items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#ECFDF5] text-[#047857]">
+                <SlidersHorizontal className="h-5 w-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-bold text-[#172B25]">
+                  Atur Filter / Preferensi
+                </span>
+                <span className="mt-0.5 block truncate text-xs text-[#64748B]">
+                  {effectiveDays} Hari ·{" "}
+                  {interests
+                    .map((id) => INTEREST_TILES.find((t) => t.id === id)?.label ?? id)
+                    .join(", ")}{" "}
+                  · Budget {budgetTier} · {pace}
+                </span>
+              </span>
+            </span>
+            <ChevronDown
+              className={`h-5 w-5 shrink-0 text-[#64748B] transition-transform ${
+                prefsOpen ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+
+          {!prefsOpen && (
+            <div className="flex flex-col gap-3 border-t border-[#172B25]/8 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+              <div className="grid grid-cols-3 gap-1.5 sm:flex sm:gap-2">
+                {["1", "2", "3"].map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setDurationMode(opt as "1" | "2" | "3")}
+                    className={`min-h-[40px] rounded-full px-4 text-xs font-bold transition-colors ${
+                      durationMode === opt
+                        ? "bg-[#075B43] text-white"
+                        : "bg-[#F5F5F0] text-[#64748B] hover:text-[#172B25]"
+                    }`}
+                  >
+                    {opt} Hari
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={generating}
+                onClick={handleGenerate}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#075B43] px-6 text-sm font-bold text-white transition-colors hover:bg-[#047857] disabled:opacity-60 sm:w-auto"
+              >
+                <Route className="h-4 w-4" />
+                <span>{generating ? "Menyusun Rute..." : "Buat Itinerary"}</span>
+              </button>
+            </div>
+          )}
+
+          {prefsOpen && (
+          <div className="space-y-5 border-t border-[#172B25]/8 px-4 py-5 sm:px-6">
           <div>
             <label className="text-xs font-bold text-[#172B25]">Judul Perjalanan</label>
             <input
@@ -648,7 +724,7 @@ export function ItineraryPlannerView({
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
+          <div className="grid grid-cols-1 gap-3 sm:max-w-xs">
             <div>
               <label htmlFor="trip-start-date" className="text-xs font-bold text-[#172B25]">
                 Tanggal Mulai
@@ -706,7 +782,7 @@ export function ItineraryPlannerView({
           {/* Minat Wisata tiles */}
           <div>
             <span className="text-xs font-bold text-[#172B25]">Minat Wisata</span>
-            <div className="mt-2.5 grid grid-cols-3 gap-2.5">
+            <div className="mt-2.5 grid grid-cols-3 gap-2.5 sm:grid-cols-6">
               {INTEREST_TILES.map((tile) => {
                 const Icon = tile.icon;
                 const active = interests.includes(tile.id);
@@ -737,7 +813,7 @@ export function ItineraryPlannerView({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:max-w-md">
             <div>
               <label className="text-xs font-bold text-[#172B25]">Budget</label>
               <select
@@ -800,40 +876,50 @@ export function ItineraryPlannerView({
             type="button"
             disabled={generating}
             onClick={handleGenerate}
-            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-[#075B43] px-5 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#047857] disabled:opacity-60"
+            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-[#075B43] px-5 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#047857] disabled:opacity-60 sm:w-auto sm:px-8"
           >
             <Route className="h-4 w-4" />
             <span>{generating ? "Menyusun Rute..." : "Buat Itinerary"}</span>
           </button>
-        </aside>
+          </div>
+          )}
+        </section>
 
-        {/* Right Timeline, Route & Travel Budget Estimator */}
-        <div className="space-y-5 lg:col-span-8">
+        {/* Timeline, Route & Travel Budget Estimator */}
+        <div className="space-y-5">
           {/* Sub-navigation Tabs: Rute & Jadwal vs Kalkulator Anggaran */}
-          <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#172B25]/8 bg-white p-1.5">
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#172B25]/8 bg-white p-1.5">
             <button
               type="button"
               onClick={() => setPlannerTab("timeline")}
-              className={`inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl text-xs font-bold transition-colors ${
+              className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-2 text-xs font-bold transition-colors ${
                 plannerTab === "timeline"
                   ? "bg-[#075B43] text-white"
                   : "text-[#64748B] hover:text-[#172B25]"
               }`}
             >
-              <Route className="h-4 w-4" />
-              <span>Rute &amp; Jadwal ({days.length} Hari)</span>
+              <Route className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                Rute &amp; Jadwal
+                <span className="hidden sm:inline"> ({days.length} Hari)</span>
+              </span>
             </button>
             <button
               type="button"
               onClick={() => setPlannerTab("budget")}
-              className={`inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl text-xs font-bold transition-colors ${
+              className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-2 text-xs font-bold transition-colors ${
                 plannerTab === "budget"
                   ? "bg-[#075B43] text-white"
                   : "text-[#64748B] hover:text-[#172B25]"
               }`}
             >
-              <Calculator className="h-4 w-4" />
-              <span>Kalkulator Anggaran (Rp{budgetBreakdown.grandEstimate.toLocaleString("id-ID")})</span>
+              <Calculator className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                Anggaran
+                <span className="hidden sm:inline">
+                  {" "}(Rp{budgetBreakdown.grandEstimate.toLocaleString("id-ID")})
+                </span>
+              </span>
             </button>
           </div>
 
@@ -1081,8 +1167,8 @@ export function ItineraryPlannerView({
               )}
 
               {/* Action Toolbar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#172B25]/8 bg-white p-4">
-                <div className="flex flex-wrap items-center gap-2">
+              <div className="space-y-3 rounded-2xl border border-[#172B25]/8 bg-white p-3.5 sm:p-4">
+                <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5">
                   {days.map((d, idx) => {
                     const dayDate = formatDayDate(startDate, idx);
                     return (
@@ -1090,10 +1176,10 @@ export function ItineraryPlannerView({
                         key={d.day}
                         type="button"
                         onClick={() => setActiveDay(d.day)}
-                        className={`min-h-[40px] rounded-full px-4 py-1.5 text-xs font-bold transition-colors ${
+                        className={`min-h-[40px] shrink-0 rounded-full px-4 py-1.5 text-xs font-bold whitespace-nowrap transition-colors ${
                           activeDay === d.day
-                            ? "bg-[#075B43] text-white"
-                            : "bg-[#F5F5F0] text-[#64748B] hover:text-[#172B25]"
+                            ? "bg-[#059669] text-white shadow-sm"
+                            : "border border-[#172B25]/8 bg-white text-[#64748B] hover:text-[#172B25]"
                         }`}
                       >
                         Hari {d.day}
@@ -1103,26 +1189,13 @@ export function ItineraryPlannerView({
                   })}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsEditing((v) => !v)}
-                    className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                      isEditing
-                        ? "border-[#075B43] bg-[#EAF4EF] text-[#075B43]"
-                        : "border-[#172B25]/12 text-[#172B25] hover:bg-[#F5F5F0]"
-                    }`}
-                  >
-                    <Edit3 className="h-3.5 w-3.5" />
-                    <span>{isEditing ? "Selesai Edit" : "Edit Itinerary"}</span>
-                  </button>
-
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setShowAddPicker(true)}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#172B25]/12 px-3.5 py-1.5 text-xs font-semibold text-[#172B25] hover:bg-[#F5F5F0]"
+                    className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl bg-[#059669] px-2 text-[11px] font-bold whitespace-nowrap text-white transition-colors hover:bg-[#047857] sm:text-xs"
                   >
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus className="h-4 w-4 shrink-0" />
                     <span>Tambah Destinasi</span>
                   </button>
 
@@ -1130,17 +1203,32 @@ export function ItineraryPlannerView({
                     type="button"
                     disabled={saving || days.length === 0}
                     onClick={handleSaveTrip}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#075B43] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#047857] disabled:opacity-60"
+                    className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border border-[#075B43]/20 bg-[#ECFDF5] px-2 text-[11px] font-bold whitespace-nowrap text-[#047857] transition-colors hover:bg-[#D1FAE5] disabled:opacity-60 sm:text-xs"
                   >
-                    <Save className="h-3.5 w-3.5" />
-                    <span>{saving ? "Menyimpan..." : "Simpan Perjalanan"}</span>
+                    <Save className="h-4 w-4 shrink-0" />
+                    <span>{saving ? "Menyimpan..." : "Simpan"}</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 border-t border-[#172B25]/6 pt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditing((v) => !v)}
+                    className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors ${
+                      isEditing
+                        ? "bg-[#EAF4EF] text-[#047857]"
+                        : "text-[#64748B] hover:bg-[#F5F5F0] hover:text-[#172B25]"
+                    }`}
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                    <span>{isEditing ? "Selesai Edit" : "Edit urutan"}</span>
                   </button>
 
                   <button
                     type="button"
                     disabled={days.length === 0}
                     onClick={handleShareTrip}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#075B43]/20 bg-[#EAF4EF] px-3.5 py-1.5 text-xs font-semibold text-[#075B43] hover:bg-[#EAF4EF]/80"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-[#047857] transition-colors hover:bg-[#ECFDF5] disabled:opacity-60"
                   >
                     <Share2 className="h-3.5 w-3.5" />
                     <span>Bagikan</span>
@@ -1162,105 +1250,102 @@ export function ItineraryPlannerView({
                 <>
                   {/* Route Map + Direct Google Maps Multi-Stop Route Launch */}
                   <div className="overflow-hidden rounded-2xl border border-[#172B25]/8 bg-white">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#172B25]/8 bg-[#F5F5F0]/70 px-4 py-2.5">
-                      <span className="text-xs font-bold text-[#172B25]">
-                        Peta Rute Hari {currentDayObj.day} ({currentDayObj.stops.length} titik ·{" "}
-                        {currentDayObj.totalDistanceKm} km)
-                      </span>
+                    <div className="flex flex-col gap-2.5 border-b border-[#172B25]/8 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-[#172B25]">
+                          Peta Rute Hari {currentDayObj.day}
+                        </p>
+                        <p className="mt-0.5 text-xs text-[#64748B] tabular-nums">
+                          {currentDayObj.stops.length} titik · {currentDayObj.totalDistanceKm} km
+                        </p>
+                      </div>
                       {currentDayObj.stops.length > 0 && (
                         <a
                           href={getGoogleMapsMultiStopUrl(currentDayObj.stops)}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#075B43] px-3.5 text-xs font-bold text-white hover:bg-[#054533]"
+                          className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#075B43] px-3.5 text-xs font-bold text-white transition-colors hover:bg-[#054533] sm:w-auto"
                         >
-                          <Navigation className="h-3.5 w-3.5" />
-                          <span>Navigasi Rute (Google Maps)</span>
+                          <Navigation className="h-3.5 w-3.5 shrink-0" />
+                          <span>Navigasi Rute</span>
                         </a>
                       )}
                     </div>
-                    <div ref={routeMapRef} className="h-64 w-full" />
+                    <div ref={routeMapRef} className="h-[320px] w-full sm:h-[400px]" />
                   </div>
 
                   {/* Timeline */}
-                  <div className="space-y-4">
+                  <div className="space-y-5">
                     {currentDayObj.stops.map((stop, idx) => {
                       const placeMatch = places.find((p) => p.id === stop.placeId);
                       return (
-                        <div key={stop.stopId} className="relative flex gap-4">
-                          <div className="flex flex-col items-center">
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#075B43] text-xs font-bold text-white tabular-nums">
-                              {idx + 1}
-                            </div>
-                            {idx < currentDayObj.stops.length - 1 && (
-                              <div className="my-1 w-px flex-1 bg-[#172B25]/15" />
-                            )}
-                          </div>
+                        <div key={stop.stopId} className="relative">
+                          <div className="rounded-2xl border border-[#172B25]/6 bg-white p-3.5 shadow-[0_10px_30px_-26px_rgba(6,78,59,0.55)] transition-shadow hover:shadow-md sm:p-4">
+                            <div className="flex flex-col gap-4 sm:flex-row sm:gap-5">
+                              <div className="relative h-44 w-full shrink-0 overflow-hidden rounded-2xl sm:h-32 sm:w-44">
+                                <img
+                                  src={stop.imageUrl}
+                                  alt={stop.name}
+                                  referrerPolicy="no-referrer"
+                                  onClick={() => placeMatch && onSelectPlace(placeMatch)}
+                                  className="h-full w-full cursor-pointer object-cover"
+                                />
+                                <span className="absolute top-2 left-2 flex h-7 w-7 items-center justify-center rounded-full bg-[#059669] text-xs font-extrabold text-white shadow-sm ring-2 ring-white/90 tabular-nums">
+                                  {idx + 1}
+                                </span>
+                              </div>
 
-                          <div className="flex-1 rounded-2xl border border-[#172B25]/8 bg-white p-4 transition-shadow hover:shadow-sm">
-                            <div className="flex flex-col gap-4 sm:flex-row">
-                              <img
-                                src={stop.imageUrl}
-                                alt={stop.name}
-                                referrerPolicy="no-referrer"
-                                onClick={() => placeMatch && onSelectPlace(placeMatch)}
-                                className="h-28 w-full cursor-pointer rounded-xl object-cover sm:w-36"
-                              />
-
-                              <div className="flex flex-1 flex-col justify-between">
-                                <div>
-                                  <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <span className="text-xs font-semibold text-[#075B43]">
-                                      {stop.kind === "culinary"
-                                        ? "Kuliner"
-                                        : stop.kind === "umkm"
-                                          ? "UMKM Lokal"
-                                          : "Destinasi"}{" "}
-                                      · {stop.categoryLabel}
-                                    </span>
-                                    <span className="font-mono-num flex items-center gap-1 text-xs font-semibold text-[#172B25] tabular-nums">
-                                      <Clock className="h-3.5 w-3.5 text-[#075B43]" />
-                                      {stop.startTime} – {stop.endTime} WITA
-                                    </span>
-                                  </div>
-
-                                  <h3
-                                    onClick={() => placeMatch && onSelectPlace(placeMatch)}
-                                    className="mt-1 cursor-pointer text-base font-bold text-[#172B25] hover:text-[#075B43]"
-                                  >
-                                    {stop.name}
-                                  </h3>
-                                  <p className="mt-1 text-xs text-[#64748B]">{stop.note}</p>
+                              <div className="flex min-w-0 flex-1 flex-col">
+                                <div className="flex items-start justify-between gap-2">
+                                  <span className="inline-flex items-center rounded-full bg-[#ECFDF5] px-2.5 py-1 text-[11px] font-bold text-[#047857]">
+                                    {stop.kind === "culinary"
+                                      ? "Kuliner"
+                                      : stop.kind === "umkm"
+                                        ? "UMKM Lokal"
+                                        : "Destinasi"}
+                                  </span>
+                                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#F5F5F0] px-2.5 py-1 text-[11px] font-semibold text-[#475569] tabular-nums">
+                                    <Clock className="h-3 w-3 shrink-0" />
+                                    {stop.startTime}–{stop.endTime}
+                                  </span>
                                 </div>
 
-                                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#172B25]/6 pt-2.5 text-xs text-[#64748B]">
-                                  <div className="flex flex-wrap items-center gap-3 tabular-nums">
-                                    <span className="flex items-center gap-1">
-                                      <Navigation className="h-3.5 w-3.5 text-[#075B43]" />
-                                      {stop.distanceFromPrevKm} km · ~{stop.travelTimeFromPrevMin} mnt
-                                    </span>
-                                    <span className="flex items-center gap-1">
-                                      <MapPin className="h-3.5 w-3.5 text-[#075B43]" />
-                                      Kec. {stop.region}
-                                    </span>
-                                    <span className="flex items-center gap-1">
-                                      <Wallet className="h-3.5 w-3.5 text-[#075B43]" />
-                                      {stop.estimatedCostIdr > 0
-                                        ? `Rp${stop.estimatedCostIdr.toLocaleString("id-ID")} (${
-                                            stop.costVerified ? "Terverifikasi" : "Estimasi"
-                                          })`
-                                        : "Terbuka"}
-                                    </span>
+                                <h3
+                                  onClick={() => placeMatch && onSelectPlace(placeMatch)}
+                                  className="mt-2.5 cursor-pointer text-base leading-snug font-bold text-[#172B25] hover:text-[#075B43] sm:text-lg"
+                                >
+                                  {stop.name}
+                                </h3>
+                                <p className="mt-1 text-xs font-medium text-[#64748B]">
+                                  Kec. {stop.region} · {stop.categoryLabel}
+                                </p>
+                                <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[#64748B]">
+                                  {stop.note}
+                                </p>
+
+                                <div className="mt-3 flex flex-wrap items-center gap-2">
+                                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#F8FAF9] px-2.5 py-1.5 text-[11px] font-semibold text-[#475569] tabular-nums">
+                                    <Navigation className="h-3 w-3 text-[#047857]" />
+                                    {stop.distanceFromPrevKm} km · ~{stop.travelTimeFromPrevMin} mnt
+                                  </span>
+                                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#F8FAF9] px-2.5 py-1.5 text-[11px] font-semibold text-[#475569] tabular-nums">
+                                    <Wallet className="h-3 w-3 text-[#047857]" />
+                                    {stop.estimatedCostIdr > 0
+                                      ? `Rp${stop.estimatedCostIdr.toLocaleString("id-ID")}`
+                                      : "Tiket terbuka"}
+                                  </span>
+                                </div>
+
+                                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#172B25]/6 pt-3">
                                     <a
                                       href={getGoogleMapsNavigateUrl(stop)}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg bg-[#EAF4EF] px-2.5 font-bold text-[#075B43] hover:bg-[#075B43] hover:text-white transition-colors"
+                                      className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#ECFDF5] px-3 text-xs font-bold text-[#047857] transition-colors hover:bg-[#047857] hover:text-white sm:w-auto"
                                     >
-                                      <Navigation className="h-3 w-3" />
+                                      <Navigation className="h-3.5 w-3.5 shrink-0" />
                                       <span>Navigasi Google Maps</span>
                                     </a>
-                                  </div>
 
                                   {isEditing && (
                                     <div className="flex items-center gap-1">
@@ -1301,6 +1386,64 @@ export function ItineraryPlannerView({
                       );
                     })}
                   </div>
+
+                  {/* Kuliner UMKM terdekat di rute */}
+                  {nearbyUmkm.length > 0 && (
+                    <div className="space-y-3 rounded-2xl border border-[#059669]/15 bg-[#ECFDF5] p-4">
+                      <div>
+                        <h3 className="text-sm font-extrabold text-[#047857]">
+                          Kuliner UMKM Terdekat di Rute Ini
+                        </h3>
+                        <p className="mt-0.5 text-xs text-[#047857]/80">
+                          Rekomendasi otomatis dari titik awal rute Hari {currentDayObj.day}. Pesanan diantar lewat aplikasi Draiv Pangkep.
+                        </p>
+                      </div>
+
+                      <div className="space-y-2">
+                        {nearbyUmkm.map(({ place, distanceKm }) => (
+                          <div
+                            key={place.id}
+                            className="flex items-center gap-3 rounded-xl border border-[#172B25]/6 bg-white p-2.5"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onSelectPlace(place)}
+                              aria-label={`Buka detail ${place.name}`}
+                              className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-[#EAF4EF]"
+                            >
+                              <img
+                                src={place.image_url}
+                                alt={place.name}
+                                referrerPolicy="no-referrer"
+                                className="h-full w-full object-cover"
+                              />
+                            </button>
+
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-bold text-[#172B25]">
+                                {place.name}
+                              </p>
+                              <p className="truncate text-[11px] text-[#64748B]">
+                                Kec. {place.region} · {distanceKm} km dari titik awal
+                              </p>
+                              <p className="truncate text-[11px] font-semibold text-[#047857]">
+                                {place.price_range || place.opening_hours || "Menu lokal"}
+                              </p>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleOrderViaDraiv(place)}
+                              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full bg-[#059669] px-3 text-[11px] font-bold text-white transition-colors hover:bg-[#047857]"
+                            >
+                              <Utensils className="h-3.5 w-3.5" />
+                              <span>Pesan via Draiv</span>
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
             </>

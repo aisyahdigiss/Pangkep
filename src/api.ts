@@ -3,21 +3,37 @@ import type {
   Contribution,
   ItineraryDay,
   Place,
+  Product,
   RegionalEvent,
   Review,
   SavedItinerary,
   Story,
+  UmkmProfile,
+  UmkmStore,
   UserProfile,
 } from "./types";
 
+const AUTH_TOKEN_KEY = "explorepangkep.auth.token";
 let memoryToken: string | null = null;
 let memoryAdminToken: string | null = null;
 
 export function setAuthToken(token: string | null) {
   memoryToken = token;
+  try {
+    if (token) localStorage.setItem(AUTH_TOKEN_KEY, token);
+    else localStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch {
+    // localStorage can be blocked; keep the in-memory session only
+  }
 }
 
 export function getAuthToken(): string | null {
+  if (memoryToken) return memoryToken;
+  try {
+    memoryToken = localStorage.getItem(AUTH_TOKEN_KEY);
+  } catch {
+    memoryToken = null;
+  }
   return memoryToken;
 }
 
@@ -38,7 +54,7 @@ async function apiFetch<T>(
   if (!headers.has("Content-Type") && fetchOpts.body) {
     headers.set("Content-Type", "application/json");
   }
-  const token = useAdminToken ? memoryAdminToken : memoryToken;
+  const token = useAdminToken ? memoryAdminToken : getAuthToken();
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
@@ -89,6 +105,13 @@ export const api = {
     email: string;
     password: string;
     preferences: string[];
+    role?: "pembeli" | "umkm";
+    phone?: string;
+    ownerName?: string;
+    businessName?: string;
+    businessCategory?: string;
+    region?: string;
+    whatsapp?: string;
   }) =>
     apiFetch<{ token: string; user: UserProfile }>("/api/auth/register", {
       method: "POST",
@@ -100,6 +123,73 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  getUmkmCatalog: () => apiFetch<{ stores: UmkmStore[] }>("/api/umkm"),
+
+  getUmkmByPlace: (placeId: number) =>
+    apiFetch<{ store: UmkmStore | null }>(`/api/umkm/place/${placeId}`),
+
+  getMyUmkmStore: () =>
+    apiFetch<{ store: UmkmProfile | null; products: Product[] }>("/api/umkm/mine"),
+
+  createProduct: (payload: {
+    name: string;
+    price: number;
+    unit: string;
+    description?: string;
+    imageUrl?: string;
+    isAvailable?: boolean;
+  }) =>
+    apiFetch<{ message: string; products: Product[] }>("/api/umkm/products", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateProduct: (
+    id: number,
+    payload: {
+      name?: string;
+      price?: number;
+      unit?: string;
+      description?: string;
+      imageUrl?: string;
+      isAvailable?: boolean;
+    }
+  ) =>
+    apiFetch<{ message: string; products: Product[] }>(`/api/umkm/products/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteProduct: (id: number) =>
+    apiFetch<{ message: string; products: Product[] }>(`/api/umkm/products/${id}`, {
+      method: "DELETE",
+    }),
+
+  getAdminUmkmPartners: () =>
+    apiFetch<{
+      partners: Array<UmkmProfile & { owner_email: string; product_count: number }>;
+    }>("/api/admin/umkm"),
+
+  updateUmkmStatus: (id: number, status: "approved" | "pending" | "inactive") =>
+    apiFetch<{ message: string }>(`/api/admin/umkm/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+
+  getAdminUsers: () =>
+    apiFetch<{
+      users: Array<{
+        id: number;
+        name: string;
+        email: string;
+        role: "pembeli" | "umkm" | "admin";
+        phone: string | null;
+        business_name: string | null;
+        umkm_status: string | null;
+        created_at: string;
+      }>;
+    }>("/api/admin/users"),
 
   getMe: () => apiFetch<{ user: UserProfile }>("/api/auth/me"),
 

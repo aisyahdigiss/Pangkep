@@ -21,12 +21,93 @@ const __dirname = path.dirname(__filename);
 const SESSION_SECRET =
   process.env.SESSION_SECRET?.trim() || crypto.randomBytes(32).toString("hex");
 
+type AccountRole = "pembeli" | "umkm" | "admin";
+
 interface TokenPayload {
   userId: number;
   email: string;
   name: string;
-  role: "user" | "admin";
+  role: AccountRole;
   exp: number;
+}
+
+function normalizeRole(value: unknown): AccountRole {
+  const v = String(value || "").toLowerCase();
+  if (v === "admin" || v === "umkm") return v;
+  return "pembeli";
+}
+
+interface UmkmProfileRow {
+  id: number;
+  user_id: number;
+  owner_name: string;
+  business_name: string;
+  category: string;
+  region: string;
+  whatsapp: string;
+  place_id: number | null;
+  status: string;
+  created_at: string;
+}
+
+function mapUmkmProfile(row: Record<string, unknown> | undefined): UmkmProfileRow | null {
+  if (!row) return null;
+  return {
+    id: Number(row.id),
+    user_id: Number(row.user_id),
+    owner_name: String(row.owner_name ?? ""),
+    business_name: String(row.business_name ?? ""),
+    category: String(row.category ?? ""),
+    region: String(row.region ?? ""),
+    whatsapp: String(row.whatsapp ?? ""),
+    place_id: row.place_id == null ? null : Number(row.place_id),
+    status: String(row.status ?? "pending"),
+    created_at: String(row.created_at ?? ""),
+  };
+}
+
+function mapProduct(row: Record<string, unknown>) {
+  return {
+    id: Number(row.id),
+    umkm_id: Number(row.umkm_id),
+    name: String(row.name ?? ""),
+    price: Number(row.price ?? 0),
+    unit: String(row.unit ?? "porsi"),
+    description: String(row.description ?? ""),
+    image_url: row.image_url == null ? "" : String(row.image_url),
+    is_available: Number(row.is_available ?? 1),
+    created_at: String(row.created_at ?? ""),
+  };
+}
+
+async function getUmkmProfileForUser(
+  userId: number
+): Promise<UmkmProfileRow | null> {
+  if (!userId) return null;
+  const db = getDb();
+  const found = await db.execute({
+    sql: "SELECT * FROM umkm_profiles WHERE user_id = ?",
+    args: [userId],
+  });
+  return mapUmkmProfile(found.rows[0] as Record<string, unknown> | undefined);
+}
+
+async function getProductsForStore(umkmId: number) {
+  const db = getDb();
+  const res = await db.execute({
+    sql: "SELECT * FROM products WHERE umkm_id = ? ORDER BY id ASC",
+    args: [umkmId],
+  });
+  return res.rows.map((r) => mapProduct(r as Record<string, unknown>));
+}
+
+function normalizeWhatsapp(input: unknown): string {
+  const digits = String(input ?? "").replace(/[^\d]/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("62")) return digits;
+  if (digits.startsWith("0")) return `62${digits.slice(1)}`;
+  if (digits.startsWith("8")) return `62${digits}`;
+  return digits;
 }
 
 interface AuthedRequest extends Request {
@@ -460,7 +541,24 @@ async function startServer() {
   // Auth routes
   app.post("/api/auth/register", async (req, res) => {
     try {
-      const { name, email, password, preferences } = req.body ?? {};
+      const {
+        name,
+        email,
+        password,
+        preferences,
+        role: rawRole,
+        phone,
+        ownerName,
+        businessName,
+        businessCategory,
+        region,
+        whatsapp,
+      } = req.body ?? {};
+      const requestedRole = normalizeRole(rawRole);
+      if (requestedRole === "admin") {
+        res.status(403).json({ error: "Pendaftaran akun admin tidak tersedia untuk publik." });
+        return;
+      }
       if (typeof name !== "string" || name.trim().length < 2) {
         res.status(400).json({ error: "Nama minimal 2 karakter." });
         return;
@@ -472,6 +570,22 @@ async function startServer() {
       if (typeof password !== "string" || password.length < 6) {
         res.status(400).json({ error: "Kata sandi minimal 6 karakter." });
         return;
+      }
+
+      const waNumber = normalizeWhatsapp(whatsapp || phone);
+      if (requestedRole === "umkm") {
+        if (typeof businessName !== "string" || businessName.trim().length < 2) {
+          res.status(400).json({ error: "Nama usaha/toko minimal 2 karakter." });
+          return;
+        }
+        if (typeof region !== "string" || region.trim().length < 2) {
+          res.status(400).json({ error: "Kecamatan di Pangkep wajib dipilih." });
+          return;
+        }
+        if (!waNumber || waNumber.length < 10) {
+          res.status(400).json({ error: "Nomor WhatsApp toko tidak valid." });
+          return;
+        }
       }
 
       const db = getDb();
@@ -487,27 +601,46 @@ async function startServer() {
 
       const prefs = Array.isArray(preferences) ? preferences : ["alam", "kuliner"];
       const pwHash = hashPassword(password);
+      const displayName = name.trim().slice(0, 80);
       const inserted = await db.execute({
-        sql: "INSERT INTO users (name, email, password_hash, role, preferences_json) VALUES (?, ?, ?, 'user', ?)",
-        args: [name.trim().slice(0, 80), normalizedEmail, pwHash, JSON.stringify(prefs)],
+        sql: "INSERT INTO users (name, email, password_hash, role, phone, preferences_json) VALUES (?, ?, ?, ?, ?, ?)",
+        args: [displayName, normalizedEmail, pwHash, requestedRole, waNumber || null, JSON.stringify(prefs)],
       });
 
       const userId = Number(inserted.lastInsertRowid);
+      let umkm: UmkmProfileRow | null = null;
+      if (requestedRole === "umkm") {
+        await db.execute({
+          sql: "INSERT INTO umkm_profiles (user_id, owner_name, business_name, category, region, whatsapp, status) VALUES (?, ?, ?, ?, ?, ?, 'pending')",
+          args: [
+            userId,
+            String(ownerName || name).trim().slice(0, 80),
+            String(businessName).trim().slice(0, 120),
+            String(businessCategory || "Kuliner").trim().slice(0, 40),
+            String(region).trim().slice(0, 60),
+            waNumber,
+          ],
+        });
+        umkm = await getUmkmProfileForUser(userId);
+      }
+
       const token = signToken({
         userId,
         email: normalizedEmail,
-        name: name.trim().slice(0, 80),
-        role: "user",
+        name: displayName,
+        role: requestedRole,
       });
 
       res.status(201).json({
         token,
         user: {
           id: userId,
-          name: name.trim().slice(0, 80),
+          name: displayName,
           email: normalizedEmail,
-          role: "user",
+          role: requestedRole,
+          phone: waNumber || null,
           preferences: prefs,
+          umkm,
         },
       });
     } catch (err) {
@@ -537,7 +670,7 @@ async function startServer() {
       }
 
       const userId = Number(row.id);
-      const role = String(row.role) === "admin" ? "admin" : "user";
+      const role = normalizeRole(row.role);
       const token = signToken({
         userId,
         email: String(row.email),
@@ -552,6 +685,8 @@ async function startServer() {
         prefs = ["alam", "kuliner"];
       }
 
+      const umkm = role === "umkm" ? await getUmkmProfileForUser(userId) : null;
+
       res.json({
         token,
         user: {
@@ -559,7 +694,9 @@ async function startServer() {
           name: String(row.name),
           email: String(row.email),
           role,
+          phone: row.phone == null ? null : String(row.phone),
           preferences: prefs,
+          umkm,
         },
       });
     } catch (err) {
@@ -585,7 +722,7 @@ async function startServer() {
 
       const db = getDb();
       const found = await db.execute({
-        sql: "SELECT id, name, email, role, preferences_json, created_at FROM users WHERE id = ?",
+        sql: "SELECT id, name, email, role, phone, preferences_json, created_at FROM users WHERE id = ?",
         args: [req.auth!.userId],
       });
       const row = found.rows[0];
@@ -601,13 +738,18 @@ async function startServer() {
         prefs = ["alam", "kuliner"];
       }
 
+      const role = normalizeRole(row.role);
+      const umkm = role === "umkm" ? await getUmkmProfileForUser(Number(row.id)) : null;
+
       res.json({
         user: {
           id: Number(row.id),
           name: String(row.name),
           email: String(row.email),
-          role: String(row.role),
+          role,
+          phone: row.phone == null ? null : String(row.phone),
           preferences: prefs,
+          umkm,
           created_at: String(row.created_at),
         },
       });
@@ -1183,6 +1325,254 @@ ${storiesText}`,
     } catch (err) {
       console.error("Admin login error:", err);
       res.status(500).json({ error: "Gagal masuk sebagai admin." });
+    }
+  });
+
+  // Public UMKM catalog (approved stores & their products)
+  app.get("/api/umkm", async (_req, res) => {
+    try {
+      const db = getDb();
+      const profiles = await db.execute(
+        "SELECT * FROM umkm_profiles WHERE status = 'approved' ORDER BY business_name ASC"
+      );
+      const stores = [];
+      for (const row of profiles.rows) {
+        const profile = mapUmkmProfile(row as Record<string, unknown>);
+        if (!profile) continue;
+        stores.push({ ...profile, products: await getProductsForStore(profile.id) });
+      }
+      res.json({ stores });
+    } catch (err) {
+      console.error("UMKM list error:", err);
+      res.status(500).json({ error: "Gagal memuat direktori UMKM." });
+    }
+  });
+
+  app.get("/api/umkm/place/:placeId", async (req, res) => {
+    try {
+      const placeId = Number(req.params.placeId);
+      const db = getDb();
+      const found = await db.execute({
+        sql: "SELECT * FROM umkm_profiles WHERE place_id = ? AND status = 'approved' ORDER BY id ASC LIMIT 1",
+        args: [placeId],
+      });
+      const profile = mapUmkmProfile(found.rows[0] as Record<string, unknown> | undefined);
+      if (!profile) {
+        res.json({ store: null });
+        return;
+      }
+      res.json({ store: { ...profile, products: await getProductsForStore(profile.id) } });
+    } catch (err) {
+      console.error("UMKM store error:", err);
+      res.status(500).json({ error: "Gagal memuat data toko UMKM." });
+    }
+  });
+
+  // Mitra UMKM product management
+  app.get("/api/umkm/mine", requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const profile = await getUmkmProfileForUser(req.auth!.userId);
+      if (!profile) {
+        res.json({ store: null, products: [] });
+        return;
+      }
+      res.json({ store: profile, products: await getProductsForStore(profile.id) });
+    } catch (err) {
+      console.error("My UMKM error:", err);
+      res.status(500).json({ error: "Gagal memuat data toko Anda." });
+    }
+  });
+
+  app.post("/api/umkm/products", requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const profile = await getUmkmProfileForUser(req.auth!.userId);
+      if (!profile) {
+        res.status(403).json({ error: "Akun ini tidak terdaftar sebagai mitra UMKM." });
+        return;
+      }
+      if (profile.status !== "approved") {
+        res.status(403).json({ error: "Toko menunggu persetujuan admin sebelum bisa memajang produk." });
+        return;
+      }
+      const { name, price, unit, description, imageUrl, isAvailable } = req.body ?? {};
+      if (typeof name !== "string" || name.trim().length < 2) {
+        res.status(400).json({ error: "Nama produk minimal 2 karakter." });
+        return;
+      }
+      const numPrice = Number(price);
+      if (!Number.isFinite(numPrice) || numPrice < 0) {
+        res.status(400).json({ error: "Harga produk tidak valid." });
+        return;
+      }
+
+      const db = getDb();
+      await db.execute({
+        sql: "INSERT INTO products (umkm_id, name, price, unit, description, image_url, is_available) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        args: [
+          profile.id,
+          name.trim().slice(0, 120),
+          Math.round(numPrice),
+          String(unit || "porsi").trim().slice(0, 30),
+          String(description || "").trim().slice(0, 400),
+          String(imageUrl || "").trim() || null,
+          isAvailable === false || isAvailable === 0 ? 0 : 1,
+        ],
+      });
+      res.status(201).json({ message: "Produk berhasil ditambahkan.", products: await getProductsForStore(profile.id) });
+    } catch (err) {
+      console.error("Create product error:", err);
+      res.status(500).json({ error: "Gagal menambah produk." });
+    }
+  });
+
+  app.put("/api/umkm/products/:id", requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const profile = await getUmkmProfileForUser(req.auth!.userId);
+      if (!profile) {
+        res.status(403).json({ error: "Akun ini tidak terdaftar sebagai mitra UMKM." });
+        return;
+      }
+      const productId = Number(req.params.id);
+      const db = getDb();
+      const own = await db.execute({
+        sql: "SELECT id FROM products WHERE id = ? AND umkm_id = ?",
+        args: [productId, profile.id],
+      });
+      if (own.rows.length === 0) {
+        res.status(404).json({ error: "Produk tidak ditemukan di toko Anda." });
+        return;
+      }
+
+      const { name, price, unit, description, imageUrl, isAvailable } = req.body ?? {};
+      const numPrice = price === undefined ? null : Number(price);
+      if (numPrice !== null && (!Number.isFinite(numPrice) || numPrice < 0)) {
+        res.status(400).json({ error: "Harga produk tidak valid." });
+        return;
+      }
+
+      await db.execute({
+        sql: `UPDATE products SET
+          name = COALESCE(?, name),
+          price = COALESCE(?, price),
+          unit = COALESCE(?, unit),
+          description = COALESCE(?, description),
+          image_url = COALESCE(?, image_url),
+          is_available = COALESCE(?, is_available)
+          WHERE id = ? AND umkm_id = ?`,
+        args: [
+          typeof name === "string" && name.trim().length >= 2 ? name.trim().slice(0, 120) : null,
+          numPrice === null ? null : Math.round(numPrice),
+          typeof unit === "string" && unit.trim() ? unit.trim().slice(0, 30) : null,
+          typeof description === "string" ? description.trim().slice(0, 400) : null,
+          typeof imageUrl === "string" && imageUrl.trim() ? imageUrl.trim() : null,
+          isAvailable === undefined ? null : isAvailable ? 1 : 0,
+          productId,
+          profile.id,
+        ],
+      });
+      res.json({ message: "Produk diperbarui.", products: await getProductsForStore(profile.id) });
+    } catch (err) {
+      console.error("Update product error:", err);
+      res.status(500).json({ error: "Gagal memperbarui produk." });
+    }
+  });
+
+  app.delete("/api/umkm/products/:id", requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const profile = await getUmkmProfileForUser(req.auth!.userId);
+      if (!profile) {
+        res.status(403).json({ error: "Akun ini tidak terdaftar sebagai mitra UMKM." });
+        return;
+      }
+      const productId = Number(req.params.id);
+      const db = getDb();
+      await db.execute({
+        sql: "DELETE FROM products WHERE id = ? AND umkm_id = ?",
+        args: [productId, profile.id],
+      });
+      res.json({ message: "Produk dihapus.", products: await getProductsForStore(profile.id) });
+    } catch (err) {
+      console.error("Delete product error:", err);
+      res.status(500).json({ error: "Gagal menghapus produk." });
+    }
+  });
+
+  // Admin account list (role admin login)
+  app.get("/api/admin/users", requireAdmin, async (_req, res) => {
+    try {
+      const db = getDb();
+      const rows = await db.execute(
+        `SELECT u.id, u.name, u.email, u.role, u.phone, u.created_at,
+          p.business_name, p.status AS umkm_status
+         FROM users u
+         LEFT JOIN umkm_profiles p ON p.user_id = u.id
+         ORDER BY u.id DESC`
+      );
+      res.json({
+        users: rows.rows.map((r) => {
+          const row = r as Record<string, unknown>;
+          return {
+            id: Number(row.id),
+            name: String(row.name ?? ""),
+            email: String(row.email ?? ""),
+            role: normalizeRole(row.role),
+            phone: row.phone == null ? null : String(row.phone),
+            business_name: row.business_name == null ? null : String(row.business_name),
+            umkm_status: row.umkm_status == null ? null : String(row.umkm_status),
+            created_at: String(row.created_at ?? ""),
+          };
+        }),
+      });
+    } catch (err) {
+      console.error("Admin users error:", err);
+      res.status(500).json({ error: "Gagal memuat daftar pengguna." });
+    }
+  });
+
+  // Admin UMKM verification
+  app.get("/api/admin/umkm", requireAdmin, async (_req, res) => {
+    try {
+      const db = getDb();
+      const rows = await db.execute(
+        `SELECT u.*, us.email AS owner_email, us.name AS owner_account_name,
+          (SELECT COUNT(*) FROM products p WHERE p.umkm_id = u.id) AS product_count
+         FROM umkm_profiles u
+         LEFT JOIN users us ON us.id = u.user_id
+         ORDER BY CASE u.status WHEN 'pending' THEN 0 ELSE 1 END, u.id DESC`
+      );
+      res.json({
+        partners: rows.rows.map((r) => {
+          const row = r as Record<string, unknown>;
+          return {
+            ...mapUmkmProfile(row),
+            owner_email: String(row.owner_email ?? ""),
+            product_count: Number(row.product_count ?? 0),
+          };
+        }),
+      });
+    } catch (err) {
+      console.error("Admin UMKM list error:", err);
+      res.status(500).json({ error: "Gagal memuat daftar mitra UMKM." });
+    }
+  });
+
+  app.patch("/api/admin/umkm/:id", requireAdmin, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const status = String(req.body?.status || "");
+      if (!["approved", "pending", "inactive"].includes(status)) {
+        res.status(400).json({ error: "Status toko tidak valid." });
+        return;
+      }
+      const db = getDb();
+      await db.execute({
+        sql: "UPDATE umkm_profiles SET status = ? WHERE id = ?",
+        args: [status, id],
+      });
+      res.json({ message: `Status toko diubah menjadi ${status}.` });
+    } catch (err) {
+      console.error("Admin UMKM update error:", err);
+      res.status(500).json({ error: "Gagal mengubah status toko." });
     }
   });
 

@@ -11,16 +11,19 @@ import {
   Info,
   Layers,
   MapPin,
+  MessageCircle,
+  Minus,
   Navigation,
   Phone,
   Plus,
   Share2,
   Star,
   Store,
+  ShoppingBag,
   Ticket,
 } from "lucide-react";
 import { api } from "../api";
-import type { Place, Review, UserProfile } from "../types";
+import type { Place, Review, UmkmStore, UserProfile } from "../types";
 import {
   getGoogleMapsNavigateUrl,
   getGoogleMapsPierNavigateUrl,
@@ -37,6 +40,7 @@ interface PlaceDetailViewProps {
   onBack: () => void;
   onOpenOnMap: (place: Place) => void;
   onAddToItinerary: (place: Place) => void;
+  onRequireAuth: () => void;
   onNotify: (msg: string, type?: "success" | "error") => void;
 }
 
@@ -58,6 +62,7 @@ export function PlaceDetailView({
   onBack,
   onOpenOnMap,
   onAddToItinerary,
+  onRequireAuth,
   onNotify,
 }: PlaceDetailViewProps) {
   const [place, setPlace] = useState<Place | null>(null);
@@ -69,6 +74,14 @@ export function PlaceDetailView({
   const [mapStyle, setMapStyle] = useState<"street" | "satellite">("street");
   const [reviewSort, setReviewSort] = useState<"newest" | "highest">("newest");
   const [expandedDesc, setExpandedDesc] = useState(false);
+
+  // Pesanan UMKM via WhatsApp
+  const [store, setStore] = useState<UmkmStore | null>(null);
+  const [quantities, setQuantities] = useState<Record<number, number>>({});
+  const [pickupMode, setPickupMode] = useState<"pickup" | "draiv">("pickup");
+  const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [orderNote, setOrderNote] = useState("");
+  const [showPreview, setShowPreview] = useState(false);
 
   // Review form
   const [authorName, setAuthorName] = useState(user?.name || "");
@@ -100,6 +113,24 @@ export function PlaceDetailView({
       })
       .finally(() => {
         if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [placeId]);
+
+  useEffect(() => {
+    let active = true;
+    setStore(null);
+    setQuantities({});
+    setShowPreview(false);
+    api
+      .getUmkmByPlace(placeId)
+      .then((res) => {
+        if (active) setStore(res.store);
+      })
+      .catch(() => {
+        // Toko UMKM opsional; halaman tetap tampil tanpa katalog produk
       });
     return () => {
       active = false;
@@ -173,6 +204,80 @@ export function PlaceDetailView({
     }
     return copy;
   }, [reviews, reviewSort]);
+
+  const orderItems = (store?.products || []).filter(
+    (product) => product.is_available && (quantities[product.id] || 0) > 0
+  );
+  const orderTotal = orderItems.reduce(
+    (sum, product) => sum + product.price * (quantities[product.id] || 0),
+    0
+  );
+
+  const buildOrderMessage = () => {
+    if (!store || !place) return "";
+    const buyerName = user?.name || "Pembeli";
+    const lines = orderItems.map(
+      (product) =>
+        `- ${product.name} x${quantities[product.id]} = Rp${(
+          product.price * (quantities[product.id] || 0)
+        ).toLocaleString("id-ID")}`
+    );
+    const header = `Halo ${store.business_name}, saya ${buyerName} ingin memesan melalui ExplorePangkep.`;
+    const method =
+      pickupMode === "pickup"
+        ? "Ambil di Toko (Pickup)"
+        : `Antar via Kurir Draiv\nAlamat: ${deliveryAddress || "(belum diisi)"}`;
+    return [
+      header,
+      "",
+      "Pesanan:",
+      ...lines,
+      "",
+      `Estimasi total: Rp${orderTotal.toLocaleString("id-ID")}`,
+      `Pengambilan: ${method}`,
+      `Catatan: ${orderNote || "-"}`,
+      "",
+      "Terima kasih.",
+    ].join("\n");
+  };
+
+  const handleShowOrderPreview = () => {
+    if (!user) {
+      onNotify("Silakan masuk atau daftar akun dulu untuk memesan.", "error");
+      onRequireAuth();
+      return;
+    }
+    if (orderItems.length === 0) {
+      onNotify("Pilih jumlah produk yang ingin dipesan.", "error");
+      return;
+    }
+    if (pickupMode === "draiv" && deliveryAddress.trim().length < 5) {
+      onNotify("Isi alamat pengantaran untuk opsi antar kurir Draiv.", "error");
+      return;
+    }
+    setShowPreview(true);
+  };
+
+  const handleOpenWhatsapp = () => {
+    if (!store) return;
+    const message = buildOrderMessage();
+    const target = store.whatsapp.replace(/[^\d]/g, "");
+    window.open(`https://wa.me/${target}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
+    onNotify("Pesan dibuka di WhatsApp. Kirim pesan untuk menyelesaikan pesanan.", "success");
+  };
+
+  const handleOrderViaDraiv = async () => {
+    if (!place) return;
+    const payload = `${place.name} — ${place.address}, Kec. ${place.region}`;
+    const info =
+      "Pengantaran diproses lewat aplikasi Draiv Pangkep bersama kurir lokal. Pesanan tidak diproses di dalam ExplorePangkep.";
+    try {
+      await navigator.clipboard.writeText(payload);
+      onNotify(`Nama usaha dan alamat disalin. ${info}`, "success");
+    } catch {
+      onNotify(`${payload}. ${info}`, "success");
+    }
+  };
 
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -525,6 +630,172 @@ export function PlaceDetailView({
                   </div>
                 )}
 
+                {store && store.products.length > 0 && (
+                  <div className="space-y-4 rounded-2xl border border-[#059669]/20 bg-[#ECFDF5]/40 p-4">
+                    <div>
+                      <h2 className="flex items-center gap-2 text-base font-bold text-[#172B25]">
+                        <ShoppingBag className="h-4 w-4 text-[#047857]" />
+                        Katalog Produk Toko
+                      </h2>
+                      <p className="mt-1 text-xs text-[#64748B]">
+                        Dijual oleh {store.business_name} · Kec. {store.region}. Pesanan dikirim ke
+                        WhatsApp toko.
+                      </p>
+                    </div>
+
+                    <div className="space-y-2">
+                      {store.products.map((product) => {
+                        const qty = quantities[product.id] || 0;
+                        return (
+                          <div
+                            key={product.id}
+                            className={`flex items-center gap-3 rounded-xl border border-[#172B25]/8 bg-white p-2.5 ${
+                              product.is_available ? "" : "opacity-60"
+                            }`}
+                          >
+                            <img
+                              src={product.image_url || place.image_url}
+                              alt={product.name}
+                              referrerPolicy="no-referrer"
+                              className="h-14 w-14 shrink-0 rounded-lg object-cover"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="line-clamp-2 text-sm leading-snug font-bold text-[#172B25]">
+                                {product.name}
+                              </p>
+                              <p className="truncate text-[11px] text-[#64748B]">
+                                {product.description || `Satuan ${product.unit}`}
+                              </p>
+                              <p className="text-xs font-bold text-[#047857]">
+                                Rp{product.price.toLocaleString("id-ID")} / {product.unit}
+                              </p>
+                            </div>
+
+                            {product.is_available ? (
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  aria-label={`Kurangi ${product.name}`}
+                                  onClick={() =>
+                                    setQuantities((prev) => ({
+                                      ...prev,
+                                      [product.id]: Math.max(0, (prev[product.id] || 0) - 1),
+                                    }))
+                                  }
+                                  className="flex h-8 w-8 items-center justify-center rounded-full border border-[#172B25]/15 text-[#172B25]"
+                                >
+                                  <Minus className="h-3.5 w-3.5" />
+                                </button>
+                                <span className="w-5 text-center text-sm font-bold tabular-nums">
+                                  {qty}
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label={`Tambah ${product.name}`}
+                                  onClick={() =>
+                                    setQuantities((prev) => ({
+                                      ...prev,
+                                      [product.id]: (prev[product.id] || 0) + 1,
+                                    }))
+                                  }
+                                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[#059669] text-white"
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="rounded-full bg-[#FAFAFC] px-2 py-0.5 text-[10px] font-bold text-[#64748B]">
+                                Stok habis
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {[
+                        { id: "pickup" as const, label: "Ambil di Toko / Pickup" },
+                        { id: "draiv" as const, label: "Antar via Kurir Draiv" },
+                      ].map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setPickupMode(opt.id)}
+                          className={`min-h-[40px] rounded-xl border px-3 text-xs font-bold ${
+                            pickupMode === opt.id
+                              ? "border-[#059669] bg-white text-[#047857]"
+                              : "border-[#172B25]/12 bg-white/70 text-[#64748B]"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {pickupMode === "draiv" && (
+                      <input
+                        type="text"
+                        value={deliveryAddress}
+                        onChange={(e) => setDeliveryAddress(e.target.value)}
+                        placeholder="Alamat pengantaran di Pangkep"
+                        className="h-11 w-full rounded-xl border border-[#172B25]/12 bg-white px-3.5 text-sm focus:border-[#059669] focus:outline-none"
+                      />
+                    )}
+
+                    <textarea
+                      value={orderNote}
+                      onChange={(e) => setOrderNote(e.target.value)}
+                      rows={2}
+                      placeholder="Catatan untuk toko (mis. pedas, kemasan kado)"
+                      className="w-full rounded-xl border border-[#172B25]/12 bg-white px-3.5 py-2.5 text-sm focus:border-[#059669] focus:outline-none"
+                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-bold text-[#172B25]">
+                        Estimasi total:{" "}
+                        <span className="text-[#047857]">
+                          Rp{orderTotal.toLocaleString("id-ID")}
+                        </span>
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleShowOrderPreview}
+                        className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#059669] px-5 text-sm font-bold text-white hover:bg-[#047857]"
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                        <span>Pesan via WhatsApp</span>
+                      </button>
+                    </div>
+
+                    {showPreview && (
+                      <div className="space-y-2 rounded-xl border border-[#059669]/25 bg-white p-3">
+                        <p className="text-[11px] font-bold text-[#047857]">Preview pesan WhatsApp</p>
+                        <pre className="max-h-52 overflow-auto rounded-lg bg-[#FAFAFC] p-3 text-[11px] leading-relaxed whitespace-pre-wrap text-[#172B25]">
+                          {buildOrderMessage()}
+                        </pre>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={handleOpenWhatsapp}
+                            className="inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[#059669] px-4 text-xs font-bold text-white hover:bg-[#047857]"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            Buka WhatsApp Toko
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowPreview(false)}
+                            className="min-h-[40px] rounded-full border border-[#172B25]/12 px-4 text-xs font-semibold text-[#64748B]"
+                          >
+                            Ubah Pesanan
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   {facilities.length > 0 && (
                     <div className="rounded-2xl border border-[#172B25]/8 p-4">
@@ -767,6 +1038,22 @@ export function PlaceDetailView({
               <MapPin className="h-4 w-4" />
               <span>Lihat di Peta ExplorePangkep</span>
             </button>
+
+            {place.kind !== "destination" && (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={handleOrderViaDraiv}
+                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-[#059669] px-5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#047857]"
+                >
+                  <Store className="h-4 w-4" />
+                  <span>Pesan di Aplikasi Draiv</span>
+                </button>
+                <p className="rounded-xl bg-[#ECFDF5] px-3 py-2 text-[11px] leading-relaxed text-[#047857]">
+                  Nama usaha dan alamat akan disalin. Pengantaran diproses lewat aplikasi Draiv Pangkep dengan kurir lokal.
+                </p>
+              </div>
+            )}
 
             <button
               type="button"

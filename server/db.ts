@@ -174,6 +174,31 @@ const SCHEMA_STATEMENTS = [
     description TEXT NOT NULL,
     is_demo INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS umkm_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL UNIQUE,
+    owner_name TEXT NOT NULL,
+    business_name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    region TEXT NOT NULL,
+    whatsapp TEXT NOT NULL,
+    place_id INTEGER,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  )`,
+  `CREATE TABLE IF NOT EXISTS products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    umkm_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    price INTEGER NOT NULL DEFAULT 0,
+    unit TEXT NOT NULL DEFAULT 'porsi',
+    description TEXT,
+    image_url TEXT,
+    is_available INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (umkm_id) REFERENCES umkm_profiles(id) ON DELETE CASCADE
   )`
 ];
 
@@ -192,6 +217,12 @@ export async function initializeDatabase(): Promise<void> {
 
   try {
     await db.execute("ALTER TABLE itineraries ADD COLUMN start_date TEXT");
+  } catch {
+    // Column already exists
+  }
+
+  try {
+    await db.execute("ALTER TABLE users ADD COLUMN phone TEXT");
   } catch {
     // Column already exists
   }
@@ -928,6 +959,93 @@ export async function initializeDatabase(): Promise<void> {
         }
       } catch {
         // ignore
+      }
+    }
+  }
+
+  // Demo role-based accounts (ready to test)
+  const demoAccounts = [
+    { name: "Admin ExplorePangkep", email: "admin@explorepangkep.id", password: "admin123", role: "admin", phone: "6281100000001" },
+    { name: "Mitra UMKM Demo", email: "umkm@explorepangkep.id", password: "umkm123", role: "umkm", phone: "6281100000002" },
+    { name: "Pembeli Demo", email: "pembeli@explorepangkep.id", password: "pembeli123", role: "pembeli", phone: "6281100000003" },
+  ];
+  for (const acc of demoAccounts) {
+    const found = await db.execute({
+      sql: "SELECT id FROM users WHERE email = ?",
+      args: [acc.email],
+    });
+    if (found.rows.length === 0) {
+      await db.execute({
+        sql: "INSERT INTO users (name, email, password_hash, role, phone, preferences_json) VALUES (?, ?, ?, ?, ?, ?)",
+        args: [
+          acc.name,
+          acc.email,
+          hashPassword(acc.password),
+          acc.role,
+          acc.phone,
+          JSON.stringify(["alam", "kuliner"]),
+        ],
+      });
+    }
+  }
+
+  // Demo UMKM store (approved) linked to a Pangkep UMKM place
+  const umkmUserRes = await db.execute({
+    sql: "SELECT id FROM users WHERE email = 'umkm@explorepangkep.id'",
+    args: [],
+  });
+  const umkmUserId = Number(umkmUserRes.rows[0]?.id ?? 0);
+  if (umkmUserId > 0) {
+    const profileRes = await db.execute({
+      sql: "SELECT id FROM umkm_profiles WHERE user_id = ?",
+      args: [umkmUserId],
+    });
+
+    let umkmId = Number(profileRes.rows[0]?.id ?? 0);
+    if (umkmId === 0) {
+      const placeRes = await db.execute({
+        sql: "SELECT id FROM places WHERE slug = 'sentra-oleh-oleh-mandalle'",
+        args: [],
+      });
+      let placeId = Number(placeRes.rows[0]?.id ?? 0);
+      if (!placeId) {
+        const fallback = await db.execute({
+          sql: "SELECT id FROM places WHERE kind = 'umkm' ORDER BY id ASC LIMIT 1",
+          args: [],
+        });
+        placeId = Number(fallback.rows[0]?.id ?? 0);
+      }
+
+      const inserted = await db.execute({
+        sql: "INSERT INTO umkm_profiles (user_id, owner_name, business_name, category, region, whatsapp, place_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'approved')",
+        args: [
+          umkmUserId,
+          "Hj. Nurhayati",
+          "Sentra Oleh-Oleh Bandeng & Dange Mandalle",
+          "Oleh-oleh",
+          "Mandalle",
+          "6281198765432",
+          placeId || null,
+        ],
+      });
+      umkmId = Number(inserted.lastInsertRowid);
+    }
+
+    const productCount = await db.execute({
+      sql: "SELECT COUNT(*) as cnt FROM products WHERE umkm_id = ?",
+      args: [umkmId],
+    });
+    if (Number(productCount.rows[0]?.cnt ?? 0) === 0) {
+      const demoProducts = [
+        { name: "Bandeng Presto Vakum", price: 45000, unit: "bungkus", description: "Bandeng presto tanpa duri, dikemas vakum siap bawa pulang." },
+        { name: "Dange Kering Kemasan", price: 25000, unit: "kotak", description: "Kue dange khas Pangkep dari tepung sagu, renyah dan tahan lama." },
+        { name: "Abon Ikan Bandeng", price: 35000, unit: "bungkus", description: "Abon bandeng berbumbu, cocok untuk lauk praktis keluarga." },
+      ];
+      for (const p of demoProducts) {
+        await db.execute({
+          sql: "INSERT INTO products (umkm_id, name, price, unit, description, image_url, is_available) VALUES (?, ?, ?, ?, ?, ?, 1)",
+          args: [umkmId, p.name, p.price, p.unit, p.description, IMG_UMKM],
+        });
       }
     }
   }

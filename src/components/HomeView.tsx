@@ -2,19 +2,22 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import {
   ArrowRight,
+  Bell,
   Clock,
   ExternalLink,
-  Landmark,
+  LayoutGrid,
   MapPin,
   Mountain,
   Route,
   Search,
+  ShoppingBag,
   SlidersHorizontal,
   Sparkles,
   Star,
   Utensils,
   Waves,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import type {
   AppPage,
   ItineraryPreset,
@@ -59,6 +62,19 @@ function escapeHtml(text: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+const tileLabelActive = "text-center text-[11px] leading-tight font-semibold text-[#059669]";
+const tileLabelIdle = "text-center text-[11px] leading-tight font-semibold text-[#64748B]";
+
+function categoryTileClass(tileBg: string, iconColor: string, active: boolean): string {
+  return [
+    "flex h-16 w-16 items-center justify-center rounded-[22px]",
+    "transition-transform duration-150 group-hover:scale-105",
+    tileBg,
+    iconColor,
+    active ? "ring-2 ring-[#059669]/35" : "",
+  ].join(" ");
 }
 
 function parseInterests(raw: string): string[] {
@@ -109,54 +125,67 @@ export function HomeView({
       .slice(0, 4);
   }, [places, dislikedIds]);
 
-  // 2. Jelajahi Berdasarkan Kategori — wisata alam, bahari, budaya, kuliner
-  const categoryTiles = useMemo(() => {
-    const alamCount = places.filter((p) => p.category_slug === "wisata-alam").length;
-    const bahariCount = places.filter((p) => p.category_slug === "wisata-bahari").length;
-    const budayaCount = places.filter(
-      (p) => p.category_slug === "wisata-budaya" || p.category_slug === "geosite-geopark"
-    ).length;
-    const kulinerCount = places.filter((p) => p.kind === "culinary").length;
-
-    return [
-      {
-        id: "alam",
-        label: "Wisata Alam",
-        subtitle: `${alamCount} lokasi`,
-        icon: Mountain,
-        tileBg: "bg-[#EAF4EF]",
-        iconColor: "text-[#075B43]",
-        filter: { kind: "destination", category: "wisata-alam" },
-      },
-      {
-        id: "bahari",
-        label: "Wisata Bahari",
-        subtitle: `${bahariCount} pulau & pantai`,
-        icon: Waves,
-        tileBg: "bg-[#E0F2FE]",
-        iconColor: "text-[#0284C7]",
-        filter: { kind: "destination", category: "wisata-bahari" },
-      },
-      {
-        id: "budaya",
-        label: "Budaya & Geopark",
-        subtitle: `${budayaCount} situs`,
-        icon: Landmark,
-        tileBg: "bg-[#EDE9FE]",
-        iconColor: "text-[#6D28D9]",
-        filter: { kind: "destination", category: "geosite-geopark" },
-      },
-      {
-        id: "kuliner",
-        label: "Kuliner Khas",
-        subtitle: `${kulinerCount} sajian`,
-        icon: Utensils,
-        tileBg: "bg-[#FEF3C7]",
-        iconColor: "text-[#D97706]",
-        filter: { kind: "culinary" },
-      },
-    ];
-  }, [places]);
+  // 2. Baris kategori ikon (mengikuti tata letak referensi)
+  const categoryTiles: Array<{
+    id: string;
+    label: string;
+    icon: LucideIcon;
+    tileBg: string;
+    iconColor: string;
+    highlight?: boolean;
+    page?: AppPage;
+    filter?: { kind?: string; category?: string };
+  }> = [
+    {
+      id: "semua",
+      label: "Semua",
+      icon: LayoutGrid,
+      tileBg: "bg-[#ECFDF5]",
+      iconColor: "text-[#059669]",
+      highlight: true,
+      page: "explore",
+    },
+    {
+      id: "alam",
+      label: "Karst & Alam",
+      icon: Mountain,
+      tileBg: "bg-[#EAF4EF]",
+      iconColor: "text-[#059669]",
+      filter: { kind: "destination", category: "wisata-alam" },
+    },
+    {
+      id: "bahari",
+      label: "Kepulauan",
+      icon: Waves,
+      tileBg: "bg-[#E0F2FE]",
+      iconColor: "text-[#0284C7]",
+      filter: { kind: "destination", category: "wisata-bahari" },
+    },
+    {
+      id: "kuliner",
+      label: "Kuliner UMKM",
+      icon: Utensils,
+      tileBg: "bg-[#FEF3C7]",
+      iconColor: "text-[#D97706]",
+      filter: { kind: "culinary" },
+    },
+    {
+      id: "oleh",
+      label: "Oleh-oleh",
+      icon: ShoppingBag,
+      tileBg: "bg-[#FEF9C3]",
+      iconColor: "text-[#CA8A04]",
+      filter: { kind: "umkm" },
+    },
+    {
+      id: "rute",
+      label: "Rute & Peta",
+      icon: Route,
+      tileBg: "bg-[#F0FDF4]",
+      iconColor: "text-[#047857]",
+      page: "map",
+    },
+  ];
 
   // 3. Rekomendasi Untukmu — berdasarkan minat pengguna
   const personalizedRecommendations = useMemo(() => {
@@ -372,7 +401,7 @@ export function HomeView({
 
     if (coords.length > 1) {
       L.polyline(coords, {
-        color: "#0284C7",
+        color: "#059669",
         weight: 3.5,
         dashArray: "7 7",
         opacity: 0.9,
@@ -391,6 +420,17 @@ export function HomeView({
     onNavigate("explore", { q: heroSearch.trim() });
   };
 
+  const handleCategoryClick = (cat: {
+    page?: AppPage;
+    filter?: { kind?: string; category?: string };
+  }) => {
+    if (cat.page) {
+      onNavigate(cat.page);
+      return;
+    }
+    onNavigate("explore", cat.filter);
+  };
+
   const activeMapStopUrl = useMemo(() => {
     if (!activeInspiration || activeInspiration.stops.length === 0) return "";
     return getGoogleMapsMultiStopUrl(
@@ -405,88 +445,120 @@ export function HomeView({
 
   return (
     <div className="space-y-12 pb-12">
-      {/* Compact Emerald Hero Header & Search (inspired by visual references) */}
-      <section className="overflow-hidden rounded-3xl bg-[#075B43] text-white shadow-sm">
-        <div className="relative p-5 sm:p-8 lg:grid lg:grid-cols-12 lg:items-center lg:gap-8 lg:p-10">
-          <div className="space-y-4 lg:col-span-7">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-xs font-medium text-[#D1FAE5]">
-                <MapPin className="h-3.5 w-3.5 shrink-0" />
-                <span>Kabupaten Pangkep, Sulawesi Selatan · {greeting}{user ? `, ${user.name}` : ""}</span>
-              </div>
+      {/* Hero: pesona Pangkep */}
+      <section className="relative overflow-hidden rounded-3xl bg-[#053F31] shadow-[0_24px_60px_-34px_rgba(6,78,59,0.75)]">
+        <img
+          src="/src/assets/images/rammang_rammang_hero_1797221897340.jpg"
+          alt="Pesona perbukitan karst dan sungai Pangkep"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#053F31]/95 via-[#053F31]/80 to-[#053F31]/25" />
+        <div className="relative px-6 py-11 sm:px-10 sm:py-14">
+          <p className="text-[11px] font-semibold tracking-[0.18em] text-[#A7F3D0] uppercase">
+            Discover Pangkep, Plan Your Journey
+          </p>
+          <h1 className="mt-3 max-w-xl text-[34px] leading-[1.08] font-extrabold tracking-tight text-white sm:text-5xl">
+            Temukan Keindahan Pangkep.
+          </h1>
+          <p className="mt-3 max-w-lg text-sm leading-relaxed text-[#D1FAE5] sm:text-base">
+            Jelajahi destinasi karst, kepulauan Spermonde, kuliner khas, dan UMKM lokal dalam satu platform yang tenang dan rapi.
+          </p>
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onNavigate("explore")}
+              className="inline-flex min-h-[48px] items-center gap-2 rounded-full bg-white px-6 text-sm font-bold text-[#047857] shadow-sm transition-colors hover:bg-[#ECFDF5]"
+            >
+              <span>Mulai Jelajah</span>
+              <ArrowRight className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate("itinerary")}
+              className="inline-flex min-h-[48px] items-center gap-2 rounded-full border border-white/35 px-6 text-sm font-bold text-white transition-colors hover:bg-white/10"
+            >
+              <Route className="h-4 w-4" />
+              <span>Susun Itinerary</span>
+            </button>
+          </div>
+        </div>
+      </section>
 
-              <button
-                type="button"
-                onClick={() => setShowPreferenceModal(true)}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-xs font-semibold text-white backdrop-blur-xs transition-colors hover:bg-white/25 lg:hidden"
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                <span>Atur Minat ({likedIds.length})</span>
-              </button>
+      {/* Header, capsule search & category row */}
+      <section className="space-y-5">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-[#64748B]">
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+              <span className="truncate">
+                Pangkep · {greeting}{user ? `, ${user.name}` : ""}
+              </span>
             </div>
-
-            <h1 className="text-2xl font-extrabold tracking-tight text-balance sm:text-4xl lg:leading-[1.15]">
-              Temukan Pesona Wisata &amp; Kuliner Pangkep
+            <h1 className="mt-1 text-[32px] leading-[1.1] font-extrabold tracking-tight text-[#172B25] sm:text-4xl">
+              Jelajahi
             </h1>
-            <p className="max-w-xl text-sm leading-relaxed text-[#EAF4EF]/90">
-              Jelajahi gugusan karst kelas dunia, pulau tropis Spermonde, sajian khas daerah, produk UMKM warga, hingga rute perjalanan siap pakai.
+            <p className="mt-1 text-sm text-[#64748B]">
+              Temukan wisata, UMKM &amp; rute Pangkep
             </p>
-
-            {/* Clean Integrated White Search Bar */}
-            <form onSubmit={handleSearchSubmit} className="relative max-w-xl pt-1">
-              <Search className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
-              <input
-                type="search"
-                value={heroSearch}
-                onChange={(e) => setHeroSearch(e.target.value)}
-                placeholder="Cari destinasi, kuliner khas, atau kecamatan..."
-                className="h-12 w-full rounded-2xl bg-white pr-28 pl-11 text-sm text-[#172B25] placeholder:text-[#64748B] shadow-md shadow-black/10 focus:ring-2 focus:ring-[#EAF4EF] focus:outline-none"
-              />
-              <div className="absolute top-2.5 right-1.5 flex items-center gap-1">
-                <button
-                  type="button"
-                  aria-label="Atur kartu minat"
-                  title="Atur Kartu Minat"
-                  onClick={() => setShowPreferenceModal(true)}
-                  className="hidden h-9 w-9 items-center justify-center rounded-xl text-[#075B43] transition-colors hover:bg-[#EAF4EF] sm:inline-flex"
-                >
-                  <SlidersHorizontal className="h-4 w-4" />
-                </button>
-                <button
-                  type="submit"
-                  className="h-9 rounded-xl bg-[#075B43] px-4 text-xs font-bold text-white transition-colors hover:bg-[#054533]"
-                >
-                  Cari
-                </button>
-              </div>
-            </form>
           </div>
 
-          {/* Right Highlight Image Preview (Desktop) */}
-          <div className="mt-6 hidden lg:col-span-5 lg:mt-0 lg:block">
-            <div className="relative h-64 overflow-hidden rounded-2xl border border-white/15 shadow-lg">
-              <img
-                src="/src/assets/images/rammang_rammang_hero_1797221897340.jpg"
-                alt="Pegunungan Karst dan Alam Pangkep"
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent" />
-              <div className="absolute right-4 bottom-4 left-4 flex items-end justify-between gap-3">
-                <div>
-                  <p className="text-xs font-medium text-[#D1FAE5]">UNESCO Global Geopark</p>
-                  <p className="text-sm font-bold text-white">Maros – Pangkep Karst &amp; Spermonde</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate("map")}
-                  className="shrink-0 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#075B43] transition-colors hover:bg-[#EAF4EF]"
-                >
-                  Buka Peta
-                </button>
-              </div>
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate("favorites")}
+            aria-label="Lihat tempat yang saya simpan"
+            title="Simpanan favorit"
+            className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[#172B25]/6 bg-white text-[#172B25] shadow-[0_8px_20px_-10px_rgba(23,43,37,0.45)] transition-colors hover:text-[#059669]"
+          >
+            <Bell className="h-5 w-5" />
+            {favoriteIds.length > 0 && (
+              <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#EF4444] px-1 text-[10px] font-bold text-white tabular-nums">
+                {favoriteIds.length}
+              </span>
+            )}
+          </button>
+        </div>
+
+        <form onSubmit={handleSearchSubmit} className="relative">
+          <Search className="pointer-events-none absolute top-1/2 left-5 h-5 w-5 -translate-y-1/2 text-[#94A3B8]" />
+          <input
+            type="search"
+            value={heroSearch}
+            onChange={(e) => setHeroSearch(e.target.value)}
+            placeholder="Cari destinasi, kuliner, atau kecamatan..."
+            className="h-14 w-full rounded-full border border-[#172B25]/6 bg-white pr-16 pl-14 text-sm text-[#172B25] shadow-[0_10px_30px_-16px_rgba(23,43,37,0.5)] placeholder:text-[#94A3B8] focus:ring-2 focus:ring-[#059669]/30 focus:outline-none"
+          />
+          <button
+            type="button"
+            aria-label="Atur filter dan kartu minat"
+            title="Atur Minat"
+            onClick={() => setShowPreferenceModal(true)}
+            className="absolute top-1/2 right-2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-[#ECFDF5] text-[#059669] transition-colors hover:bg-[#D1FAE5]"
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+          </button>
+        </form>
+
+        <div className="no-scrollbar -mx-4 flex gap-2.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+          {categoryTiles.map((cat) => {
+            const Icon = cat.icon;
+            const active = Boolean(cat.highlight);
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => handleCategoryClick(cat)}
+                className="group flex w-[78px] shrink-0 flex-col items-center gap-2"
+              >
+                <span className={categoryTileClass(cat.tileBg, cat.iconColor, active)}>
+                  <Icon className="h-6 w-6" />
+                </span>
+                <span className={active ? tileLabelActive : tileLabelIdle}>
+                  {cat.label}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -495,7 +567,7 @@ export function HomeView({
         <div className="flex items-end justify-between gap-4">
           <div>
             <h2 className="text-xl font-extrabold tracking-tight text-[#172B25] md:text-2xl">
-              Destinasi Pilihan
+              Destinasi Populer
             </h2>
             <p className="mt-0.5 text-sm text-[#64748B]">
               Tempat wisata unggulan Pangkep dari perbukitan karst hingga pulau eksotis.
@@ -504,7 +576,7 @@ export function HomeView({
           <button
             type="button"
             onClick={() => onNavigate("explore", { kind: "destination" })}
-            className="shrink-0 text-sm font-bold text-[#075B43] hover:underline whitespace-nowrap"
+            className="shrink-0 text-sm font-bold text-[#059669] hover:underline whitespace-nowrap"
           >
             Lihat semua
           </button>
@@ -524,52 +596,12 @@ export function HomeView({
         </div>
       </section>
 
-      {/* 2. Jelajahi Berdasarkan Kategori */}
-      <section className="space-y-4">
-        <div className="flex items-end justify-between gap-4">
-          <div>
-            <h2 className="text-xl font-extrabold tracking-tight text-[#172B25] md:text-2xl">
-              Jelajahi Berdasarkan Kategori
-            </h2>
-            <p className="mt-0.5 text-sm text-[#64748B]">
-              Pilih suasana perjalanan yang ingin Anda telusuri di Pangkep.
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
-          {categoryTiles.map((cat) => {
-            const Icon = cat.icon;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => onNavigate("explore", cat.filter)}
-                className="group flex flex-col items-center rounded-2xl border border-[#172B25]/8 bg-white p-4 text-center transition-all duration-150 hover:-translate-y-0.5 hover:border-[#075B43]/30 hover:shadow-md sm:p-5"
-              >
-                <div
-                  className={`flex h-14 w-14 items-center justify-center rounded-2xl ${cat.tileBg} ${cat.iconColor} transition-transform duration-150 group-hover:scale-105`}
-                >
-                  <Icon className="h-6 w-6" />
-                </div>
-                <span className="mt-3 text-sm font-bold text-[#172B25] group-hover:text-[#075B43]">
-                  {cat.label}
-                </span>
-                <span className="mt-0.5 text-xs text-[#64748B] tabular-nums">
-                  {cat.subtitle}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
       {/* 3. Rekomendasi Untukmu */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-xl font-extrabold tracking-tight text-[#172B25] md:text-2xl">
-              Rekomendasi Untukmu
+              Rute &amp; Pilihan Terdekat
             </h2>
             <p className="mt-0.5 text-sm text-[#64748B]">
               {likedIds.length > 0 || (user?.preferences?.length ?? 0) > 0
@@ -601,7 +633,7 @@ export function HomeView({
                   onSelectPlace(place);
                 }
               }}
-              className="group flex cursor-pointer items-center gap-4 rounded-2xl border border-[#172B25]/8 bg-white p-3.5 transition-all duration-150 hover:border-[#075B43]/30 hover:shadow-md sm:p-4"
+              className="group flex cursor-pointer items-center gap-4 rounded-3xl border border-[#172B25]/6 bg-white p-3.5 shadow-[0_10px_30px_-24px_rgba(23,43,37,0.5)] transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md sm:p-4"
             >
               <div className="h-24 w-24 shrink-0 overflow-hidden rounded-2xl bg-[#EAF4EF] sm:h-28 sm:w-28">
                 <img
@@ -617,10 +649,10 @@ export function HomeView({
 
               <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 sm:flex-row sm:items-center">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-semibold text-[#075B43]">
+                  <span className="inline-flex max-w-full truncate rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#047857]">
                     {reason}
-                  </p>
-                  <h3 className="mt-0.5 line-clamp-1 text-base font-bold text-[#172B25] group-hover:text-[#075B43]">
+                  </span>
+                  <h3 className="mt-1.5 line-clamp-1 text-base font-bold text-[#172B25] group-hover:text-[#059669]">
                     {place.name}
                   </h3>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#64748B]">
@@ -650,7 +682,7 @@ export function HomeView({
                         : place.price_range || "Terbuka"}
                     </p>
                   </div>
-                  <span className="inline-flex min-h-[36px] items-center rounded-xl bg-[#EAF4EF] px-3.5 text-xs font-bold text-[#075B43] transition-colors group-hover:bg-[#075B43] group-hover:text-white whitespace-nowrap">
+                  <span className="inline-flex min-h-[36px] items-center rounded-xl border border-[#059669]/15 bg-[#ECFDF5] px-3.5 text-xs font-bold text-[#047857] transition-colors group-hover:bg-[#059669] group-hover:text-white whitespace-nowrap">
                     Lihat Detail
                   </span>
                 </div>

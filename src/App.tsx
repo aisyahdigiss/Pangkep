@@ -4,20 +4,24 @@ import {
   Calendar,
   CheckCircle2,
   Compass,
+  Facebook,
   Heart,
   HelpCircle,
   Home,
   Info,
+  Instagram,
   Map as MapIcon,
   Menu,
   PlusCircle,
   Route,
   Sparkles,
+  Twitter,
   User,
   X,
   XCircle,
+  Youtube,
 } from "lucide-react";
-import { api, setAuthToken } from "./api";
+import { api, getAuthToken, setAuthToken } from "./api";
 import { AdminDashboardView } from "./components/AdminDashboardView";
 import { AssistantView } from "./components/AssistantView";
 import { CommunityContributeView } from "./components/CommunityContributeView";
@@ -391,6 +395,20 @@ export default function App() {
     loadUserExtras();
   };
 
+  // Restore the saved session from localStorage on refresh
+  useEffect(() => {
+    if (!getAuthToken()) return;
+    api
+      .getMe()
+      .then((res) => {
+        setUser(res.user);
+        loadUserExtras();
+      })
+      .catch(() => {
+        setAuthToken(null);
+      });
+  }, [loadUserExtras]);
+
   const handleLogout = () => {
     setAuthToken(null);
     setUser(null);
@@ -410,15 +428,15 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F5F5F0] text-[#172B25] pb-20 lg:pb-0">
+    <div className="min-h-screen bg-[#FAFAFC] pb-24 text-[#172B25] lg:pb-0">
       {/* 3-Zone Top Bar Contract */}
       <header className="sticky top-0 z-40 border-b border-[#172B25]/8 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:gap-8 lg:px-8">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:gap-8 lg:px-8">
           {/* Zone 1: Single-line Wordmark */}
           <button
             type="button"
             onClick={() => navigate("home")}
-            className="text-left text-lg font-extrabold tracking-tight text-[#075B43] whitespace-nowrap shrink-0"
+            className="shrink-0 truncate text-left text-[17px] leading-none font-extrabold tracking-tight text-[#047857] sm:text-lg"
           >
             ExplorePangkep
           </button>
@@ -455,15 +473,16 @@ export default function App() {
           </nav>
 
           {/* Zone 3: 1 Primary Action + Mobile Drawer Toggle */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => navigate("profile")}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#075B43] px-3.5 py-2 text-xs font-bold text-white whitespace-nowrap shrink-0 transition-colors hover:bg-[#054533] sm:px-4"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-[#047857] px-3 py-2 text-xs font-bold whitespace-nowrap text-white transition-colors hover:bg-[#065F46] sm:gap-2 sm:px-4"
             >
-              <User className="h-3.5 w-3.5" />
-              <span className="max-w-[110px] truncate">
-                {user ? user.name : "Masuk / Profil"}
+              <User className="h-4 w-4 shrink-0" />
+              <span className="max-w-[84px] truncate sm:max-w-[140px]">
+                <span className="hidden sm:inline">{user ? user.name : "Masuk / Profil"}</span>
+                <span className="sm:hidden">{user ? "Profil" : "Masuk"}</span>
               </span>
             </button>
 
@@ -618,6 +637,7 @@ export default function App() {
                 onBack={() => goBack("explore")}
                 onOpenOnMap={handleOpenOnMap}
                 onAddToItinerary={handleAddToItinerary}
+                onRequireAuth={() => navigate("auth")}
                 onNotify={notify}
               />
             )}
@@ -704,6 +724,30 @@ export default function App() {
             <p className="mt-1 text-xs text-[#64748B]">
               Discover Pangkep, Plan Your Journey · Platform Pariwisata &amp; UMKM Kabupaten Pangkajene dan Kepulauan.
             </p>
+
+            <div className="mt-4 flex items-center gap-2">
+              {[
+                { label: "Instagram", href: "https://instagram.com/explorepangkep", icon: Instagram },
+                { label: "Facebook", href: "https://facebook.com/explorepangkep", icon: Facebook },
+                { label: "YouTube", href: "https://youtube.com/@explorepangkep", icon: Youtube },
+                { label: "X", href: "https://x.com/explorepangkep", icon: Twitter },
+              ].map((social) => {
+                const Icon = social.icon;
+                return (
+                  <a
+                    key={social.label}
+                    href={social.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={social.label}
+                    title={social.label}
+                    className="flex h-9 w-9 items-center justify-center rounded-full border border-[#172B25]/10 text-[#64748B] transition-colors hover:border-[#075B43] hover:bg-[#075B43] hover:text-white"
+                  >
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                  </a>
+                );
+              })}
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs font-semibold text-[#64748B]">
@@ -735,7 +779,7 @@ export default function App() {
       {/* Mobile Bottom Navigation (5 items exact match to prompt) */}
       <nav
         aria-label="Navigasi utama mobile"
-        className="fixed right-0 bottom-0 left-0 z-40 grid h-16 grid-cols-5 border-t border-[#172B25]/10 bg-white/95 backdrop-blur-md lg:hidden"
+        className="fixed right-0 bottom-0 left-0 z-40 grid grid-cols-5 border-t border-[#172B25]/10 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
       >
         {[
           { id: "home", label: "Beranda", icon: Home },
@@ -755,12 +799,12 @@ export default function App() {
               type="button"
               aria-current={active ? "page" : undefined}
               onClick={() => navigate(tab.id as AppPage)}
-              className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
-                active ? "text-[#075B43]" : "text-[#64748B]"
+              className={`flex min-h-[60px] flex-col items-center justify-center gap-1 px-1 py-2 text-[10px] font-semibold transition-colors sm:text-[11px] ${
+                active ? "text-[#047857]" : "text-[#64748B]"
               }`}
             >
-              <Icon className={`h-5 w-5 ${active ? "stroke-[2.4]" : "stroke-[1.8]"}`} />
-              <span>{tab.label}</span>
+              <Icon className={`h-5 w-5 shrink-0 ${active ? "stroke-[2.4]" : "stroke-[1.8]"}`} />
+              <span className="leading-none">{tab.label}</span>
             </button>
           );
         })}

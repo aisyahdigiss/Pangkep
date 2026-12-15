@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Compass, LayoutGrid, List, RotateCcw, Search } from "lucide-react";
-import type { Category, Place } from "../types";
+import { Compass, LayoutGrid, List, MapPin, RotateCcw, Search, Store } from "lucide-react";
+import { api } from "../api";
+import type { Category, Place, UmkmStore } from "../types";
 import { PlaceCard } from "./PlaceCard";
 
 interface ExploreViewProps {
@@ -40,6 +41,14 @@ export function ExploreView({
     Boolean(initialFilter?.localGemsOnly)
   );
   const [layoutMode, setLayoutMode] = useState<"grid" | "list">("grid");
+  const [stores, setStores] = useState<UmkmStore[]>([]);
+
+  useEffect(() => {
+    api
+      .getUmkmCatalog()
+      .then((res) => setStores(res.stores))
+      .catch(() => setStores([]));
+  }, []);
 
   useEffect(() => {
     if (initialFilter) {
@@ -167,6 +176,67 @@ export function ExploreView({
           </div>
         </div>
       </div>
+
+      {kind !== "destination" && kind !== "culinary" && stores.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-end justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 text-lg font-bold text-[#172B25]">
+                <Store className="h-5 w-5 text-[#047857]" />
+                Toko UMKM Terverifikasi
+              </h2>
+              <p className="text-xs text-[#64748B]">
+                Katalog produk langsung dari mitra UMKM Pangkep.
+              </p>
+            </div>
+            <span className="text-xs font-semibold text-[#047857]">{stores.length} toko</span>
+          </div>
+
+          <div className="no-scrollbar -mx-1 flex gap-3 overflow-x-auto px-1 pb-1">
+            {stores.map((store) => {
+              const linkedPlace = store.place_id
+                ? places.find((p) => p.id === store.place_id)
+                : undefined;
+              return (
+                <div
+                  key={store.id}
+                  className="w-[260px] shrink-0 rounded-2xl border border-[#172B25]/8 bg-white p-4"
+                >
+                  <p className="text-sm font-bold text-[#172B25]">{store.business_name}</p>
+                  <p className="mt-0.5 flex items-center gap-1 text-[11px] text-[#64748B]">
+                    <MapPin className="h-3 w-3 text-[#047857]" />
+                    Kec. {store.region} · {store.category}
+                  </p>
+                  <div className="mt-2 space-y-1">
+                    {store.products.slice(0, 3).map((product) => (
+                      <p
+                        key={product.id}
+                        className="flex items-center justify-between gap-2 text-[11px] text-[#64748B]"
+                      >
+                        <span className="truncate">{product.name}</span>
+                        <span className="shrink-0 font-bold text-[#047857]">
+                          Rp{product.price.toLocaleString("id-ID")}
+                        </span>
+                      </p>
+                    ))}
+                    {store.products.length === 0 && (
+                      <p className="text-[11px] text-[#64748B]">Belum ada produk tersedia.</p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!linkedPlace}
+                    onClick={() => linkedPlace && onSelectPlace(linkedPlace)}
+                    className="mt-3 min-h-[36px] w-full rounded-full bg-[#059669] text-xs font-bold text-white hover:bg-[#047857] disabled:bg-[#FAFAFC] disabled:text-[#64748B]"
+                  >
+                    {linkedPlace ? "Buka Toko & Pesan" : "Halaman toko belum tertaut"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Mode Tabs + Clean Filter Row */}
       <div className="space-y-4 rounded-2xl border border-[#172B25]/8 bg-white p-4">

@@ -11,7 +11,7 @@
     --text-dark: #172B25;
     --text-muted: #64748B;
 
-    /* PangkepHub dark navy (default) */
+    /* ExplorePangkep dark navy (default) */
     --pk-bg: #0B1120;
     --pk-heading: #F8FAFC;
     --pk-text: #E2E8F0;
@@ -120,7 +120,7 @@
 }
 
 /* =========================================================
-   PangkepHub — Bumi Tiga Dimensi shell & dashboard theme
+   ExplorePangkep shell & dashboard theme
    ========================================================= */
 
 .pk-app {

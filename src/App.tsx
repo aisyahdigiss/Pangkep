@@ -439,16 +439,16 @@ export default function App() {
 
   return (
     <div className="pk-app relative min-h-screen overflow-x-clip pb-24 lg:pb-0">
-      {/* PangkepHub Top Navigation Bar */}
+      {/* ExplorePangkep Top Navigation Bar */}
       <header className="pk-header sticky top-0 z-40">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex h-16 items-center gap-3 md:gap-4 lg:gap-6">
-            {/* Brand: logo + Bumi Tiga Dimensi subtitle */}
+            {/* Brand */}
             <button
               type="button"
               onClick={() => navigate("home")}
               className="flex shrink-0 items-center gap-2.5 text-left focus:outline-none"
-              aria-label="PangkepHub — Bumi Tiga Dimensi"
+              aria-label="ExplorePangkep"
             >
               <span className="pk-logo-mark relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl">
                 <svg viewBox="0 0 24 24" className="h-5 w-5 text-white" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -457,13 +457,8 @@ export default function App() {
                   <path d="M15.5 5.5c1.6.5 2.6 1.7 2.9 3.4" />
                 </svg>
               </span>
-              <span className="flex flex-col leading-none">
-                <span className="pk-heading text-[19px] leading-none font-extrabold tracking-tight sm:text-xl">
-                  Pangkep<span className="pk-brand-accent">Hub</span>
-                </span>
-                <span className="pk-muted mt-1 text-[9px] leading-none font-bold tracking-[0.2em] uppercase sm:text-[10px]">
-                  Bumi Tiga Dimensi
-                </span>
+              <span className="pk-heading text-[19px] leading-none font-extrabold tracking-tight sm:text-xl">
+                Explore<span className="pk-brand-accent">Pangkep</span>
               </span>
             </button>
 
@@ -746,10 +741,7 @@ export default function App() {
         <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-10 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
           <div>
             <p className="pk-heading text-base font-extrabold tracking-tight">
-              Pangkep<span className="pk-brand-accent">Hub</span>{" "}
-              <span className="pk-muted text-[11px] font-bold tracking-[0.16em] uppercase">
-                · Bumi Tiga Dimensi
-              </span>
+              Explore<span className="pk-brand-accent">Pangkep</span>
             </p>
             <p className="pk-muted mt-1 max-w-md text-xs leading-relaxed">
               Discover Pangkep, Plan Your Journey · Platform Pariwisata &amp; UMKM Kabupaten Pangkajene dan Kepulauan.

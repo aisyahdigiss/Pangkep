@@ -424,7 +424,7 @@ export function HomeView({ places, onSelectPlace, onNavigate }: HomeViewProps) {
       </section>
 
       {/* BENTO QUICK STATS */}
-      <section aria-label="Statistik ekosistem PangkepHub" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <section aria-label="Statistik ekosistem ExplorePangkep" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {STATS.map((stat) => {
           const Icon = stat.icon;
           return (
@@ -463,7 +463,7 @@ export function HomeView({ places, onSelectPlace, onNavigate }: HomeViewProps) {
           <div>
             <span className="pk-eyebrow">
               <Sparkles className="h-3.5 w-3.5" />
-              Kurasi PangkepHub
+              Kurasi ExplorePangkep
             </span>
             <h2 className="pk-heading mt-2.5 text-2xl font-extrabold tracking-tight sm:text-[32px]">
               Rekomendasi Pilihan Hari Ini

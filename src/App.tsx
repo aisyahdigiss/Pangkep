@@ -24,6 +24,7 @@ import {
   Youtube,
 } from "lucide-react";
 import { api, getAuthToken, setAuthToken } from "./api";
+import { AboutPangkepView } from "./components/AboutPangkepView";
 import { AdminDashboardView } from "./components/AdminDashboardView";
 import { AssistantView } from "./components/AssistantView";
 import { CommunityContributeView } from "./components/CommunityContributeView";
@@ -81,6 +82,7 @@ const VALID_PAGES: AppPage[] = [
   "auth",
   "favorites",
   "about",
+  "about-pangkep",
   "help",
   "admin",
 ];
@@ -568,7 +570,7 @@ export default function App() {
       {/* Main Content Container */}
       <main className="relative mx-auto max-w-7xl px-4 pt-5 sm:px-6 lg:px-8 lg:pt-6">
         <div className={isHome ? "" : "pk-paper rounded-[28px] p-4 sm:p-6 lg:p-8"}>
-        {["culture", "gallery", "favorites", "contribute", "about", "help", "admin"].includes(page) && (
+        {["culture", "gallery", "favorites", "contribute", "about", "about-pangkep", "help", "admin"].includes(page) && (
           <div className="mb-4">
             <button
               type="button"
@@ -722,6 +724,8 @@ export default function App() {
 
             {page === "about" && <AboutView onNavigate={navigate} />}
 
+            {page === "about-pangkep" && <AboutPangkepView onNavigate={navigate} />}
+
             {page === "help" && <HelpCenterView onNavigate={navigate} />}
 
             {page === "admin" && (
@@ -787,6 +791,9 @@ export default function App() {
             </button>
             <button type="button" onClick={() => navigate("assistant")} className="hover:text-[var(--pk-teal-ink)]">
               Smart Travel Assistant
+            </button>
+            <button type="button" onClick={() => navigate("about-pangkep")} className="hover:text-[var(--pk-teal-ink)]">
+              About Pangkep
             </button>
             <button type="button" onClick={() => navigate("about")} className="hover:text-[var(--pk-teal-ink)]">
               Tentang Aplikasi

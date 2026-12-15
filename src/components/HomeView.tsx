@@ -212,6 +212,7 @@ const NAV_LINKS: Array<{ id: AppPage; label: string }> = [
   { id: "culture", label: "Budaya" },
   { id: "gallery", label: "Galeri" },
   { id: "assistant", label: "Asisten AI" },
+  { id: "about-pangkep", label: "About Pangkep" },
 ];
 
 export function HomeView({ places, onSelectPlace, onNavigate }: HomeViewProps) {

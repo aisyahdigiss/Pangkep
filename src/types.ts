@@ -13,6 +13,7 @@ export type AppPage =
   | "contribute"
   | "assistant"
   | "about"
+  | "about-pangkep"
   | "help"
   | "admin"
   | "auth";

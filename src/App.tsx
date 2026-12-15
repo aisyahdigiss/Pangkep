@@ -52,6 +52,7 @@ import type {
   RegionalEvent,
   SavedItinerary,
   Story,
+  UmkmProfile,
   UserProfile,
 } from "./types";
 import { OFFLINE_BANNER_TEXT } from "./utils/offlineCache";

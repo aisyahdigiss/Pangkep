@@ -106,6 +106,7 @@ export const api = {
       stories: Story[];
       events: RegionalEvent[];
       regions: string[];
+      umkmStores?: UmkmProfile[];
     }>("/api/bootstrap"),
 
   getPlaces: (params: Record<string, string | number | undefined>) => {

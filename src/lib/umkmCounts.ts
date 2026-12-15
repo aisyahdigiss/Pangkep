@@ -1,13 +1,16 @@
-import type { Place } from "../types";
+import type { Place, UmkmProfile } from "../types";
 
 /**
  * Dynamic baseline counter for UMKM.
  *
  * The 135 figure is a fixed baseline distributed per district (below).
- * A real listing counts as +1 only when it is not the pre-seeded demo set
- * (is_demo !== 1). So the seeded catalog keeps the total at exactly 135,
- * and each genuinely new registration via the form or admin adds +1 to
- * the total and to its district. Deleting an extra listing removes it again.
+ * Extra (+1) counts come from two real sources and are deduplicated:
+ * - real public listings: places kind culinary/umkm with is_demo !== 1
+ * - approved UMKM registrations (umkm_profiles): new form registrations
+ *   approved by Admin, excluding any profile already represented by a
+ *   place listing (same place_id, or same business name + region) so a
+ *   seeded demo store (e.g. Mandalle) is never double-counted.
+ * Deleting/hiding an extra listing or deactivating a store removes it again.
  */
 
 export const DISTRICT_BASELINES: Record<string, number> = {
@@ -46,15 +49,59 @@ export function realUmkmListings(places: Place[]): Place[] {
   return places.filter(isExtraUmkmListing);
 }
 
-export function totalUmkmCount(places: Place[]): number {
-  return DISTRICT_COUNT_BASELINE + realUmkmListings(places).length;
+function profileCoveredByPlace(profile: UmkmProfile, places: Place[]): boolean {
+  if (profile.place_id != null) {
+    return places.some(
+      (p) =>
+        p.id === profile.place_id &&
+        (p.kind === "culinary" || p.kind === "umkm")
+    );
+  }
+  const name = profile.business_name.trim().toLowerCase();
+  const key = districtKey(profile.region);
+  return places.some(
+    (p) =>
+      (p.kind === "culinary" || p.kind === "umkm") &&
+      districtKey(p.region) === key &&
+      p.name.trim().toLowerCase() === name
+  );
 }
 
-export function districtUmkmCount(places: Place[], districtName: string): number {
+/** Approved UMKM registrations not already represented by a place listing. */
+export function extraUmkmProfiles(
+  places: Place[],
+  profiles: Pick<UmkmProfile, "business_name" | "region" | "place_id" | "status">[]
+): Pick<UmkmProfile, "business_name" | "region" | "place_id" | "status">[] {
+  return profiles.filter(
+    (profile) => profile.status === "approved" && !profileCoveredByPlace(profile as UmkmProfile, places)
+  );
+}
+
+export function totalUmkmCount(
+  places: Place[],
+  profiles: Pick<UmkmProfile, "business_name" | "region" | "place_id" | "status">[] = []
+): number {
+  return (
+    DISTRICT_COUNT_BASELINE +
+    realUmkmListings(places).length +
+    extraUmkmProfiles(places, profiles).length
+  );
+}
+
+export function districtUmkmCount(
+  places: Place[],
+  districtName: string,
+  profiles: Pick<UmkmProfile, "business_name" | "region" | "place_id" | "status">[] = []
+): number {
   const key = districtKey(districtName);
   const base = DISTRICT_BASELINES[key] ?? 0;
-  const extra = realUmkmListings(places).filter((p) => districtKey(p.region) === key).length;
-  return base + extra;
+  const extraPlaces = realUmkmListings(places).filter(
+    (p) => districtKey(p.region) === key
+  ).length;
+  const extraProfiles = extraUmkmProfiles(places, profiles).filter(
+    (profile) => districtKey(profile.region) === key
+  ).length;
+  return base + extraPlaces + extraProfiles;
 }
 
 export function districtUmkmListings(places: Place[], districtName: string): Place[] {

@@ -695,14 +695,18 @@ export async function createApp() {
   app.get("/api/bootstrap", async (_req, res) => {
     try {
       const db = getDb();
-      const [categoriesRes, places, storiesRes, eventsRes] = await Promise.all([
+      const [categoriesRes, places, storiesRes, eventsRes, umkmRes] = await Promise.all([
         db.execute("SELECT * FROM categories ORDER BY id ASC"),
         getPlacesWithRatings(),
         db.execute("SELECT * FROM stories ORDER BY id DESC"),
         db.execute("SELECT * FROM events ORDER BY id ASC"),
+        db.execute("SELECT * FROM umkm_profiles WHERE status = 'approved' ORDER BY id ASC"),
       ]);
 
       const regions = Array.from(new Set(places.map((p) => String(p.region)))).sort();
+      const umkmStores = umkmRes.rows
+        .map((r) => mapUmkmProfile(r as Record<string, unknown>))
+        .filter(Boolean);
 
       res.json({
         dbMode: isUsingRemoteTurso() ? "turso" : "local",
@@ -711,6 +715,7 @@ export async function createApp() {
         stories: storiesRes.rows,
         events: eventsRes.rows.map((r) => mapEventRow(r as Record<string, unknown>)),
         regions,
+        umkmStores,
       });
     } catch (err) {
       logServerError("Bootstrap error:", err);

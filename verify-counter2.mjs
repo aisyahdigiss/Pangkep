@@ -1,0 +1,11 @@
+const base = "http://127.0.0.1:3100";
+const places = await (await fetch(base + "/api/places")).json().then(j => j.places || j);
+const storesRes = await fetch(base + "/api/umkm");
+const stores = storesRes.ok ? (await storesRes.json()).stores : [];
+console.log("PLACES culinary/umkm:");
+for (const p of places.filter(p=>p.kind==="culinary"||p.kind==="umkm")) console.log(p.id, p.name, "|", p.region, "| is_demo", p.is_demo, "| status", p.status);
+console.log("\nSTORES approved (/api/umkm):", stores.length);
+for (const s of stores) console.log(s.id, s.business_name, "| region", s.region, "| place_id", s.place_id, "| status", s.status, "| products", (s.products||[]).length);
+const boot = await (await fetch(base + "/api/bootstrap")).json();
+console.log("\nbootstrap keys:", Object.keys(boot).join(","));
+console.log("bootstrap places:", (boot.places||[]).length);

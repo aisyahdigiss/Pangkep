@@ -883,11 +883,15 @@ export function MaritimeView() {
                               </span>
                             </div>
 
-                            {item.vessel && (
-                              <p className="mt-1 text-[11px] font-semibold text-[#64748B]">
-                                {item.vessel}
-                              </p>
-                            )}
+                            {item.vessel &&
+                              item.vessel !== group.title &&
+                              !item.route_name
+                                .toLowerCase()
+                                .includes(item.vessel.toLowerCase()) && (
+                                <p className="mt-1 text-[11px] font-semibold text-[#64748B]">
+                                  {item.vessel}
+                                </p>
+                              )}
 
                             <div className="mt-3 grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-2">
                               <div className="rounded-xl bg-white px-3 py-2 ring-1 ring-[#172B25]/6">

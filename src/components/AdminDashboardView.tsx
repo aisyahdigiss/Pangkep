@@ -970,8 +970,13 @@ export function AdminDashboardView({
                           <td className="px-4 py-3">
                             <p className="font-semibold text-[#172B25]">{item.route_name}</p>
                             <p className="mt-0.5 text-xs text-[#64748B]">
-                              {SHIP_CATEGORY_LABELS[item.category] || item.category}
-                              {item.vessel ? ` · ${item.vessel}` : ""}
+                              {(() => {
+                                const catLabel =
+                                  SHIP_CATEGORY_LABELS[item.category] || item.category;
+                                return item.vessel && item.vessel !== catLabel
+                                  ? `${catLabel} · ${item.vessel}`
+                                  : catLabel;
+                              })()}
                             </p>
                           </td>
                           <td className="px-4 py-3 text-xs text-[#64748B]">

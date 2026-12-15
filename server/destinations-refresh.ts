@@ -439,7 +439,8 @@ const DESTINATIONS: DestinationRefresh[] = [
   },
 ];
 
-// Baseline like counts for culinary & UMKM seed places (real favorites are added on top).
+// One-time initial like counts for culinary & UMKM seed places.
+// These are applied only when the row still has 0 likes, so real user likes are never overwritten.
 const LIKE_BASELINES: Record<string, number> = {
   "warung-sop-saudara-pangkajene": 1240,
   "pondok-bandeng-bakar-labakkang": 864,
@@ -449,6 +450,7 @@ const LIKE_BASELINES: Record<string, number> = {
   "galeri-anyaman-bambu-balocci": 389,
   "kopi-gula-aren-tondong-tallasa": 276,
   "tenun-pesisir-liukang": 318,
+  "air-terjun-baruttung": 185,
 };
 
 export async function refreshDestinationData(db: Client): Promise<void> {
@@ -466,7 +468,7 @@ export async function refreshDestinationData(db: Client): Promise<void> {
           opening_hours = ?, hours_verified = 1, ticket_info = ?, ticket_verified = 1,
           estimated_cost_idr = ?, visit_duration_min = ?, facilities_json = ?,
           accessibility = ?, tips = ?, menu_or_products_json = ?, contact_info = ?,
-          interests_json = ?, is_popular = ?, is_local_gem = ?, like_count = ?
+          interests_json = ?, is_popular = ?, is_local_gem = ?
           WHERE slug = ?`,
         args: [
           d.name,
@@ -492,9 +494,14 @@ export async function refreshDestinationData(db: Client): Promise<void> {
           JSON.stringify(d.interests),
           d.is_popular,
           d.is_local_gem,
-          d.initial_like_count,
           d.slug,
         ],
+      });
+      // Migration path: rows created before like_count was seeded still have 0.
+      // Give them the initial count once; never overwrite a non-zero count.
+      await db.execute({
+        sql: "UPDATE places SET like_count = ? WHERE slug = ? AND like_count = 0",
+        args: [d.initial_like_count, d.slug],
       });
     } else {
       await db.execute({
@@ -540,7 +547,7 @@ export async function refreshDestinationData(db: Client): Promise<void> {
 
   for (const [slug, count] of Object.entries(LIKE_BASELINES)) {
     await db.execute({
-      sql: "UPDATE places SET like_count = ? WHERE slug = ?",
+      sql: "UPDATE places SET like_count = ? WHERE slug = ? AND like_count = 0",
       args: [count, slug],
     });
   }

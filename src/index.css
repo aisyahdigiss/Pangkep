@@ -6,7 +6,7 @@
     --emerald-deep: #075B43;
     --emerald-mid: #047857;
     --mint-soft: #EAF4EF;
-    --canvas-offwhite: #F5F5F0;
+    --canvas-offwhite: #FAFAFC;
     --surface-white: #FFFFFF;
     --text-dark: #172B25;
     --text-muted: #64748B;
@@ -15,7 +15,7 @@
   html {
     font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
     color: #172B25;
-    background-color: #F5F5F0;
+    background-color: #FAFAFC;
     scroll-behavior: smooth;
   }
 

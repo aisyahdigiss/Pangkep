@@ -2,7 +2,7 @@
  * Menyimpan app shell, aset gambar, respons API (bootstrap, wilayah.id, jadwal kapal,
  * direktori UMKM), serta hasil fetch cuaca laut Open-Meteo ke Cache Browser.
  */
-const VERSION = "explorepangkep-v3";
+const VERSION = "explorepangkep-v4";
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = `${VERSION}-data`;
 const EXTERNAL_CACHE = `${VERSION}-external`;
@@ -21,6 +21,7 @@ const PRECACHE_URLS = [
   "/src/assets/images/pangkep_kapoposang_underwater_1797221990002.jpg",
   "/src/assets/images/pangkep_leang_lonrong_1797221990001.jpg",
   "/src/assets/images/pangkep_sunset_tambak_1797221990003.jpg",
+  "/src/assets/images/marine_hero_spermonde.jpg",
 ];
 
 const OFFLINE_DATA_URLS = [
@@ -112,11 +113,18 @@ async function warmOfflineData() {
     // Data wilayah akan di-cache saat dibuka pertama kali.
   }
 
-  // 3. Cuaca laut real-time terakhir (Open-Meteo).
-  const weatherUrls = [
-    "https://marine-api.open-meteo.com/v1/marine?latitude=-4.83&longitude=119.35&current=wave_height,wave_direction,wave_period&hourly=wave_height&forecast_days=1&timezone=Asia%2FMakassar",
-    "https://api.open-meteo.com/v1/forecast?latitude=-4.83&longitude=119.35&current=temperature_2m,wind_speed_10m,wind_direction_10m,weather_code&wind_speed_unit=kn&timezone=Asia%2FMakassar",
+  // 3. Cuaca laut real-time terakhir: kelima titik perairan (Marine + Weather API).
+  const seaCoords = [
+    [-4.8, 119.45],
+    [-4.83, 119.35],
+    [-4.69, 118.96],
+    [-6.75, 118.85],
+    [-5.05, 117.15],
   ];
+  const weatherUrls = seaCoords.flatMap(([lat, lng]) => [
+    `https://marine-api.open-meteo.com/v1/marine?latitude=${lat}&longitude=${lng}&current=wave_height,wave_direction,wave_period&hourly=wave_height&forecast_days=1&timezone=Asia%2FMakassar`,
+    `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,wind_speed_10m,wind_direction_10m,weather_code&hourly=temperature_2m,weather_code&wind_speed_unit=kn&forecast_days=1&timezone=Asia%2FMakassar`,
+  ]);
   await Promise.allSettled(
     weatherUrls.map(async (url) => {
       const response = await fetch(url);

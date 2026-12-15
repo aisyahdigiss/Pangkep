@@ -3,8 +3,8 @@ import { Mountain, Store, X } from "lucide-react";
 import { LiveChatDrawer } from "./LiveChatDrawer";
 import {
   countUnreadAdmin,
+  fetchMySession,
   getMySessionId,
-  readSessions,
   subscribeSessions,
 } from "../lib/liveChat";
 import type { AppPage } from "../types";
@@ -48,16 +48,28 @@ export function DaengUdaMascot({ onNavigate }: DaengUdaMascotProps) {
     };
   }, []);
 
-  // Badge balasan admin yang belum dibaca pada sesi saya, sinkron real-time.
+  // Badge balasan admin yang belum dibaca pada sesi saya, sinkron dari server.
   useEffect(() => {
+    let cancelled = false;
     const sync = () => {
-      const mineId = getMySessionId();
-      const mine = mineId ? readSessions().find((s) => s.id === mineId) : undefined;
-      setUnreadAdmin(countUnreadAdmin(mine));
+      if (!getMySessionId()) {
+        setUnreadAdmin(0);
+        return;
+      }
+      fetchMySession()
+        .then((mine) => {
+          if (!cancelled) setUnreadAdmin(countUnreadAdmin(mine));
+        })
+        .catch(() => {
+          // Polling berikutnya mencoba lagi.
+        });
     };
     sync();
-    const stop = subscribeSessions(sync);
-    return stop;
+    const stop = subscribeSessions(sync, true);
+    return () => {
+      cancelled = true;
+      stop();
+    };
   }, []);
 
   const handleToggle = () => {

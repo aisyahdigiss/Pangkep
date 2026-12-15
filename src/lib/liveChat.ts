@@ -1,12 +1,10 @@
 /**
- * Live Chat Pengunjung — penyimpanan terpusat di localStorage.
- * Kunci: explorepangkep_chat_sessions (satu kunci untuk semua tab/jendela).
- * Sinkron real-time antar tab memakai tiga lapis:
- *  1) window "storage" event (otomatis bila tab lain menulis)
- *  2) BroadcastChannel "explorepangkep_live_chat"
- *  3) Polling cepat tiap 2 detik + baca ulang saat window kembali fokus
- * Data disimpan apa adanya (snapshot penuh) agar Admin & Pengunjung
- * selalu membaca sumber yang sama tanpa perlu server.
+ * Live Chat Pengunjung — tersimpan di server/database.
+ * Pengunjung hanya menyimpan id sesi + token rahasia di localStorage
+ * (kunci explorepangkep_chat_my_session & ..._token). Isi chat selalu
+ * diambil dari server: polling 3 detik + BroadcastChannel antar tab
+ * di perangkat yang sama. Super Admin di perangkat lain melihat
+ * sesi yang sama karena data ada di database server.
  */
 
 export type ChatRole = "visitor" | "auto" | "admin";
@@ -17,112 +15,31 @@ export interface ChatMessage {
   id: string;
   role: ChatRole;
   text: string;
-  at: string; // ISO timestamp
+  at: string;
 }
 
 export interface ChatSession {
-  id: string; // "PKP-CHAT-XXXX"
+  id: string;
   visitorName: string;
   topic: ChatTopic;
-  createdAt: string; // ISO timestamp
-  updatedAt: string; // ISO timestamp
+  createdAt: string;
+  updatedAt: string;
   status: ChatStatus;
-  visitorSeenAt: string; // terakhir pengunjung membaca balasan admin
+  visitorSeenAt: string;
+  visitorToken?: string;
   messages: ChatMessage[];
 }
 
-export const CHAT_STORAGE_KEY = "explorepangkep_chat_sessions";
 export const CHAT_CHANNEL = "explorepangkep_live_chat";
 export const CHAT_TOPICS: ChatTopic[] = ["Wisata", "Kapal", "UMKM", "Umum"];
 export const MY_SESSION_KEY = "explorepangkep_chat_my_session";
+export const MY_TOKEN_KEY = "explorepangkep_chat_my_token";
 
-const MAX_SESSIONS = 200;
+// Kunci lama (localStorage snapshot penuh) tidak dipakai lagi; tetap
+// diekspor agar kode lama yang membersihkannya tidak rusak.
+export const CHAT_STORAGE_KEY = "explorepangkep_chat_sessions";
 
-function uid(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
-}
-
-export function newSessionId(): string {
-  return `PKP-CHAT-${Math.floor(1000 + Math.random() * 9000)}`;
-}
-
-export function newVisitorLabel(): string {
-  return `Wisatawan #${Math.floor(1000 + Math.random() * 9000)}`;
-}
-
-export function readSessions(): ChatSession[] {
-  try {
-    const raw = localStorage.getItem(CHAT_STORAGE_KEY);
-    if (!raw) return [];
-    const arr = JSON.parse(raw);
-    if (!Array.isArray(arr)) return [];
-    return arr.filter(
-      (s): s is ChatSession =>
-        !!s && typeof s.id === "string" && Array.isArray(s.messages)
-    );
-  } catch {
-    return [];
-  }
-}
-
-let channel: BroadcastChannel | null = null;
-function getChannel(): BroadcastChannel | null {
-  try {
-    if (!channel) channel = new BroadcastChannel(CHAT_CHANNEL);
-    return channel;
-  } catch {
-    return null;
-  }
-}
-
-export function writeSessions(sessions: ChatSession[]): void {
-  try {
-    const trimmed = sessions
-      .slice()
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .slice(0, MAX_SESSIONS);
-    localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(trimmed));
-  } catch {
-    // Storage penuh / mode privat: abaikan, chat tetap tampil di layar.
-  }
-  try {
-    getChannel()?.postMessage({ type: "sessions-updated", at: Date.now() });
-  } catch {
-    // BroadcastChannel tidak tersedia: polling + storage event tetap jalan.
-  }
-  try {
-    window.dispatchEvent(new CustomEvent("explorepangkep:chat-updated"));
-  } catch {
-    // Lingkungan tanpa window: abaikan.
-  }
-}
-
-/** Dengarkan perubahan dari tab/jendela lain. Mengembalikan fungsi berhenti. */
-export function subscribeSessions(onChange: () => void): () => void {
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === CHAT_STORAGE_KEY || e.key === null) onChange();
-  };
-  const onCustom = () => onChange();
-  const onFocus = () => onChange();
-  let bc: BroadcastChannel | null = null;
-  try {
-    bc = getChannel();
-    if (bc) bc.onmessage = () => onChange();
-  } catch {
-    bc = null;
-  }
-  window.addEventListener("storage", onStorage);
-  window.addEventListener("explorepangkep:chat-updated", onCustom);
-  window.addEventListener("focus", onFocus);
-  const poll = window.setInterval(onChange, 2000);
-  return () => {
-    window.removeEventListener("storage", onStorage);
-    window.removeEventListener("explorepangkep:chat-updated", onCustom);
-    window.removeEventListener("focus", onFocus);
-    window.clearInterval(poll);
-    if (bc) bc.onmessage = null;
-  };
-}
+const CHANGED_EVENT = "explorepangkep:chat-updated";
 
 export function getMySessionId(): string | null {
   try {
@@ -140,103 +57,217 @@ export function setMySessionId(id: string): void {
   }
 }
 
-function mutateSession(id: string, fn: (s: ChatSession) => ChatSession): ChatSession[] {
-  const all = readSessions();
-  const idx = all.findIndex((s) => s.id === id);
-  if (idx >= 0) all[idx] = fn(all[idx]);
-  writeSessions(all);
-  return all;
+export function getMyToken(): string | null {
+  try {
+    return localStorage.getItem(MY_TOKEN_KEY);
+  } catch {
+    return null;
+  }
 }
 
-export function createSession(input: {
+export function setMyToken(token: string): void {
+  try {
+    localStorage.setItem(MY_TOKEN_KEY, token);
+  } catch {
+    // Abaikan.
+  }
+}
+
+export function clearMySession(): void {
+  try {
+    localStorage.removeItem(MY_SESSION_KEY);
+    localStorage.removeItem(MY_TOKEN_KEY);
+  } catch {
+    // Abaikan.
+  }
+}
+
+// --- HTTP ke server -------------------------------------------------------
+
+async function chatFetch<T>(
+  url: string,
+  init: RequestInit & { adminToken?: string | null } = {}
+): Promise<T> {
+  const { adminToken, ...fetchInit } = init;
+  const headers = new Headers(fetchInit.headers);
+  if (fetchInit.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  const token = getMyToken();
+  if (token) headers.set("x-chat-token", token);
+  if (adminToken) headers.set("Authorization", `Bearer ${adminToken}`);
+  const res = await fetch(url, { ...fetchInit, headers });
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    throw new Error(String(data.error || `Permintaan gagal (${res.status})`));
+  }
+  return data as T;
+}
+
+function normalizeSession(raw: unknown): ChatSession | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.id !== "string") return null;
+  const msgs = Array.isArray(r.messages) ? r.messages : [];
+  return {
+    id: r.id,
+    visitorName: typeof r.visitorName === "string" ? r.visitorName : "",
+    topic: (CHAT_TOPICS as string[]).includes(String(r.topic)) ? (r.topic as ChatTopic) : "Umum",
+    createdAt: typeof r.createdAt === "string" ? r.createdAt : "",
+    updatedAt: typeof r.updatedAt === "string" ? r.updatedAt : "",
+    status: r.status === "replied" || r.status === "done" ? r.status : "pending",
+    visitorSeenAt: typeof r.visitorSeenAt === "string" ? r.visitorSeenAt : "",
+    visitorToken: typeof r.visitorToken === "string" ? r.visitorToken : undefined,
+    messages: msgs
+      .filter((m): m is Record<string, unknown> => !!m && typeof m === "object")
+      .map((m) => ({
+        id: typeof m.id === "string" ? m.id : "",
+        role: m.role === "admin" || m.role === "auto" ? m.role : "visitor",
+        text: typeof m.text === "string" ? m.text : "",
+        at: typeof m.at === "string" ? m.at : "",
+      })),
+  };
+}
+
+export async function fetchMySession(): Promise<ChatSession | null> {
+  const id = getMySessionId();
+  if (!id) return null;
+  const res = await chatFetch<{ session: ChatSession }>(
+    `/api/chat/sessions/${encodeURIComponent(id)}`
+  );
+  return normalizeSession(res.session);
+}
+
+export async function fetchAllSessions(adminToken: string | null): Promise<ChatSession[]> {
+  const res = await chatFetch<{ sessions: ChatSession[] }>("/api/admin/chat/sessions", { adminToken });
+  const arr = Array.isArray(res.sessions) ? res.sessions : [];
+  return arr.map(normalizeSession).filter((s): s is ChatSession => !!s);
+}
+
+export async function createSessionRemote(input: {
   visitorName?: string;
   topic: ChatTopic;
-}): ChatSession {
-  const now = new Date().toISOString();
-  const session: ChatSession = {
-    id: newSessionId(),
-    visitorName: (input.visitorName || "").trim() || newVisitorLabel(),
-    topic: input.topic,
-    createdAt: now,
-    updatedAt: now,
-    status: "pending",
-    visitorSeenAt: now,
-    messages: [],
-  };
-  const all = readSessions();
-  all.unshift(session);
-  writeSessions(all);
+}): Promise<ChatSession> {
+  const res = await chatFetch<{ session: ChatSession }>("/api/chat/sessions", {
+    method: "POST",
+    body: JSON.stringify({ visitorName: input.visitorName, topic: input.topic }),
+  });
+  const session = normalizeSession(res.session);
+  if (!session) throw new Error("Server tidak mengembalikan sesi chat.");
   setMySessionId(session.id);
+  if (session.visitorToken) setMyToken(session.visitorToken);
+  notifyChanged();
   return session;
 }
 
-export function appendMessage(
+export async function sendMessageRemote(
   sessionId: string,
   role: ChatRole,
-  text: string
-): ChatSession[] {
-  const clean = text.trim();
-  if (!clean) return readSessions();
-  const now = new Date().toISOString();
-  return mutateSession(sessionId, (s) => ({
-    ...s,
-    updatedAt: now,
-    status:
-      role === "visitor"
-        ? s.status === "done"
-          ? "pending"
-          : s.status
-        : s.status === "pending" && role === "admin"
-          ? "replied"
-          : s.status,
-    visitorSeenAt: role === "visitor" ? now : s.visitorSeenAt,
-    messages: [
-      ...s.messages,
-      { id: uid("m"), role, text: clean.slice(0, 2000), at: now },
-    ],
-  }));
+  text: string,
+  adminToken?: string | null
+): Promise<ChatSession> {
+  const res = await chatFetch<{ session: ChatSession }>(
+    `/api/chat/sessions/${encodeURIComponent(sessionId)}/messages`,
+    {
+      method: "POST",
+      body: JSON.stringify({ role, text }),
+      adminToken: adminToken ?? undefined,
+    }
+  );
+  const session = normalizeSession(res.session);
+  if (!session) throw new Error("Server tidak mengembalikan sesi chat.");
+  notifyChanged();
+  return session;
 }
 
-export function adminReply(sessionId: string, text: string): ChatSession[] {
-  const clean = text.trim();
-  if (!clean) return readSessions();
-  return mutateSession(sessionId, (s) => {
-    const now = new Date().toISOString();
-    return {
-      ...s,
-      updatedAt: now,
-      status: s.status === "done" ? "done" : "replied",
-      messages: [
-        ...s.messages,
-        { id: uid("m"), role: "admin" as ChatRole, text: clean.slice(0, 2000), at: now },
-      ],
-    };
-  });
+export async function markVisitorReadRemote(sessionId: string): Promise<ChatSession | null> {
+  const res = await chatFetch<{ session: ChatSession }>(
+    `/api/chat/sessions/${encodeURIComponent(sessionId)}/read`,
+    { method: "POST", body: JSON.stringify({}) }
+  );
+  const session = normalizeSession(res.session);
+  notifyChanged();
+  return session;
 }
 
-/** Tandai balasan admin sudah dibaca pengunjung (badge hilang permanen). */
-export function markVisitorRead(sessionId: string): ChatSession[] {
-  return mutateSession(sessionId, (s) => ({
-    ...s,
-    visitorSeenAt: new Date().toISOString(),
-  }));
+export async function markSessionDoneRemote(
+  sessionId: string,
+  adminToken: string | null
+): Promise<ChatSession> {
+  const res = await chatFetch<{ session: ChatSession }>(
+    `/api/admin/chat/sessions/${encodeURIComponent(sessionId)}`,
+    { method: "PATCH", body: JSON.stringify({ status: "done" }), adminToken }
+  );
+  const session = normalizeSession(res.session);
+  if (!session) throw new Error("Server tidak mengembalikan sesi chat.");
+  notifyChanged();
+  return session;
 }
 
-export function markSessionDone(sessionId: string): ChatSession[] {
-  return mutateSession(sessionId, (s) => ({
-    ...s,
-    status: "done",
-    updatedAt: new Date().toISOString(),
-  }));
+export async function deleteSessionRemote(
+  sessionId: string,
+  adminToken: string | null
+): Promise<void> {
+  await chatFetch<{ message: string }>(
+    `/api/admin/chat/sessions/${encodeURIComponent(sessionId)}`,
+    { method: "DELETE", adminToken }
+  );
+  notifyChanged();
 }
 
-export function deleteSession(sessionId: string): ChatSession[] {
-  const all = readSessions().filter((s) => s.id !== sessionId);
-  writeSessions(all);
-  return all;
+// --- Sinkron antar tab (perangkat yang sama) ------------------------------
+
+let channel: BroadcastChannel | null = null;
+function getChannel(): BroadcastChannel | null {
+  try {
+    if (!channel) channel = new BroadcastChannel(CHAT_CHANNEL);
+    return channel;
+  } catch {
+    return null;
+  }
 }
 
-/** Jumlah balasan admin yang belum dibaca pengunjung pada sesi saya. */
+export function notifyChanged(): void {
+  try {
+    getChannel()?.postMessage({ type: "sessions-updated", at: Date.now() });
+  } catch {
+    // BroadcastChannel tidak tersedia: polling tetap jalan.
+  }
+  try {
+    window.dispatchEvent(new CustomEvent(CHANGED_EVENT));
+  } catch {
+    // Lingkungan tanpa window: abaikan.
+  }
+}
+
+/**
+ * Dengarkan perubahan: BroadcastChannel + custom event + fokus.
+ * Polling server dilakukan pemanggil lewat onPoll bila perlu,
+ * atau aktifkan di sini dengan subscribeSessions(fn, true).
+ */
+export function subscribeSessions(onChange: () => void, pollServer = false): () => void {
+  const onCustom = () => onChange();
+  const onFocus = () => onChange();
+  let bc: BroadcastChannel | null = null;
+  try {
+    bc = getChannel();
+    if (bc) bc.onmessage = () => onChange();
+  } catch {
+    bc = null;
+  }
+  window.addEventListener(CHANGED_EVENT, onCustom);
+  window.addEventListener("focus", onFocus);
+  const poll = pollServer ? window.setInterval(onChange, 3000) : null;
+  return () => {
+    window.removeEventListener(CHANGED_EVENT, onCustom);
+    window.removeEventListener("focus", onFocus);
+    if (poll !== null) window.clearInterval(poll);
+    if (bc) bc.onmessage = null;
+  };
+}
+
+// --- Util tampilan (tetap dipakai komponen) -------------------------------
+
 export function countUnreadAdmin(session: ChatSession | null | undefined): number {
   if (!session) return 0;
   return session.messages.filter(
@@ -248,7 +279,6 @@ export function lastMessage(session: ChatSession): ChatMessage | null {
   return session.messages.length ? session.messages[session.messages.length - 1] : null;
 }
 
-/** Format waktu WITA (Asia/Makassar). */
 export function fmtWita(iso: string, withDate = true): string {
   try {
     const opts: Intl.DateTimeFormatOptions = withDate

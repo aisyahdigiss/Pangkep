@@ -2,14 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Send, ShieldCheck, Sparkles, X } from "lucide-react";
 import {
   CHAT_TOPICS,
-  appendMessage,
-  createSession,
   countUnreadAdmin,
+  createSessionRemote,
+  fetchMySession,
   fmtTimeWita,
   fmtWita,
   getMySessionId,
-  markVisitorRead,
-  readSessions,
+  markVisitorReadRemote,
+  sendMessageRemote,
   smartAutoReply,
   subscribeSessions,
   type ChatSession,
@@ -44,38 +44,62 @@ export function LiveChatDrawer({ open, onClose, onMarkRead, onNavigate }: LiveCh
   const [topicInput, setTopicInput] = useState<ChatTopic>("Umum");
   const [draft, setDraft] = useState("");
   const [started, setStarted] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
-  // Muat sesi saya yang tersimpan; buat sesi baru bila belum ada.
+  // Muat sesi saya dari server bila sudah ada.
   useEffect(() => {
-    const all = readSessions();
-    const mineId = getMySessionId();
-    const mine = mineId ? all.find((s) => s.id === mineId) : undefined;
-    if (mine && mine.messages.length > 0) {
-      setSession(mine);
-      setStarted(true);
-    }
-  }, []);
-
-  // Sinkron real-time: storage event + BroadcastChannel + polling di lib.
-  // Sekalian tandai balasan admin sudah dibaca agar badge tidak muncul lagi.
-  useEffect(() => {
-    if (!open) return;
-    const sync = () => {
-      const all = readSessions();
-      const mineId = getMySessionId();
-      const mine = mineId ? all.find((s) => s.id === mineId) : undefined;
-      if (mine) {
+    let cancelled = false;
+    if (!getMySessionId()) return;
+    fetchMySession()
+      .then((mine) => {
+        if (cancelled || !mine) return;
         setSession(mine);
         setStarted(true);
-        if (countUnreadAdmin(mine) > 0) markVisitorRead(mine.id);
-        onMarkRead();
-      }
+      })
+      .catch(() => {
+        // Server belum bisa dijangkau: tampilkan form mulai chat seperti biasa.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Sinkron real-time: polling server 3 detik + BroadcastChannel antar tab.
+  // Tandai terbaca hanya sekali saat drawer dibuka (snapshot saat itu),
+  // agar balasan admin yang datang setelah drawer ditutup tetap memunculkan badge.
+  const readMarkedFor = useRef<string>("");
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const sync = () => {
+      if (!getMySessionId()) return;
+      fetchMySession()
+        .then((mine) => {
+          if (cancelled || !mine) return;
+          setSession(mine);
+          setStarted(true);
+          const sig = `${mine.id}:${mine.updatedAt}:${mine.messages.length}`;
+          if (countUnreadAdmin(mine) > 0 && readMarkedFor.current !== sig) {
+            readMarkedFor.current = sig;
+            void markVisitorReadRemote(mine.id).then((read) => {
+              if (read && !cancelled) setSession(read);
+            }).catch(() => {});
+          }
+          onMarkRead();
+        })
+        .catch(() => {
+          // Jaringan sesaat gagal: polling berikutnya mencoba lagi.
+        });
     };
     sync();
-    const stop = subscribeSessions(sync);
-    return stop;
+    const stop = subscribeSessions(sync, true);
+    return () => {
+      cancelled = true;
+      stop();
+    };
   }, [open, onMarkRead]);
 
   // Auto-scroll ke pesan terbaru.
@@ -94,45 +118,47 @@ export function LiveChatDrawer({ open, onClose, onMarkRead, onNavigate }: LiveCh
 
   const messages = useMemo(() => session?.messages ?? [], [session]);
 
-  const ensureSession = (topic: ChatTopic): ChatSession => {
+  const ensureSession = async (topic: ChatTopic): Promise<ChatSession> => {
     if (session) return session;
-    const created = createSession({ visitorName: nameInput.trim() || undefined, topic });
+    const created = await createSessionRemote({
+      visitorName: nameInput.trim() || undefined,
+      topic,
+    });
     setSession(created);
     setStarted(true);
     return created;
   };
 
-  const sendText = (raw: string, topicOverride?: ChatTopic) => {
+  const sendText = async (raw: string, topicOverride?: ChatTopic) => {
     const text = raw.trim();
-    if (!text) return;
-    const s = ensureSession(topicOverride ?? topicInput);
-    const after = appendMessage(s.id, "visitor", text);
-    const updated = after.find((x) => x.id === s.id) ?? null;
-    if (updated) setSession(updated);
-    setDraft("");
+    if (!text || sending) return;
+    setSending(true);
+    setErrorMsg("");
+    try {
+      const s = await ensureSession(topicOverride ?? topicInput);
+      const updated = await sendMessageRemote(s.id, "visitor", text);
+      setSession(updated);
+      setDraft("");
 
-    const lower = text.toLowerCase();
-    const wantsAdmin =
-      lower.includes("tanya admin") ||
-      lower.includes("admin langsung") ||
-      lower.includes("manusia") ||
-      lower.includes("operator");
-    if (wantsAdmin) {
+      const lower = text.toLowerCase();
+      const wantsAdmin =
+        lower.includes("tanya admin") ||
+        lower.includes("admin langsung") ||
+        lower.includes("manusia") ||
+        lower.includes("operator");
       window.setTimeout(() => {
-        const reply =
-          "Siap, saya teruskan ke Super Admin ya. Tuliskan keperluan Anda dengan jelas di sini — admin akan membalas langsung di percakapan ini. Sesi Anda tercatat di History & Rekap Live Chat Dashboard Admin.";
-        const withAuto = appendMessage(s.id, "auto", reply);
-        const u = withAuto.find((x) => x.id === s.id) ?? null;
-        if (u) setSession(u);
+        const reply = wantsAdmin
+          ? "Siap, saya teruskan ke Super Admin ya. Tuliskan keperluan Anda dengan jelas di sini — admin akan membalas langsung di percakapan ini. Sesi Anda tercatat di History & Rekap Live Chat Dashboard Admin."
+          : smartAutoReply(text, s.topic);
+        void sendMessageRemote(s.id, "auto", reply)
+          .then((withAuto) => setSession(withAuto))
+          .catch(() => {});
       }, 650);
-      return;
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal mengirim pesan. Coba lagi.");
+    } finally {
+      setSending(false);
     }
-    window.setTimeout(() => {
-      const reply = smartAutoReply(text, s.topic);
-      const withAuto = appendMessage(s.id, "auto", reply);
-      const u = withAuto.find((x) => x.id === s.id) ?? null;
-      if (u) setSession(u);
-    }, 650);
   };
 
   const startWithQuick = (q: string) => {
@@ -141,6 +167,17 @@ export function LiveChatDrawer({ open, onClose, onMarkRead, onNavigate }: LiveCh
       return;
     }
     sendText(q, topicFromQuestion(q));
+  };
+
+  const handleStart = () => {
+    void (async () => {
+      setErrorMsg("");
+      try {
+        await ensureSession(topicInput);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : "Gagal memulai chat. Coba lagi.");
+      }
+    })();
   };
 
   if (!open) return null;
@@ -222,14 +259,15 @@ export function LiveChatDrawer({ open, onClose, onMarkRead, onNavigate }: LiveCh
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    ensureSession(topicInput);
-                  }}
+                  onClick={handleStart}
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#075B43] px-4 text-sm font-bold text-white hover:bg-[#047857]"
                 >
                   <Sparkles className="h-4 w-4" />
                   Mulai Chat dengan Daeng Uda
                 </button>
+                {errorMsg && (
+                  <p role="alert" className="text-[12px] font-semibold text-rose-600">{errorMsg}</p>
+                )}
                 <p className="text-[11px] leading-relaxed text-[#64748B]">
                   Tanpa nama pun bisa. Sesi chat tersimpan otomatis dan Super Admin bisa melihat serta membalasnya secara real-time.
                 </p>
@@ -306,7 +344,7 @@ export function LiveChatDrawer({ open, onClose, onMarkRead, onNavigate }: LiveCh
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            sendText(draft);
+            void sendText(draft);
           }}
           className="border-t border-[#172B25]/8 bg-white px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         >
@@ -322,7 +360,7 @@ export function LiveChatDrawer({ open, onClose, onMarkRead, onNavigate }: LiveCh
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
-                  sendText(draft);
+                  void sendText(draft);
                 }
               }}
               rows={1}
@@ -333,7 +371,7 @@ export function LiveChatDrawer({ open, onClose, onMarkRead, onNavigate }: LiveCh
             <button
               type="submit"
               aria-label="Kirim pesan"
-              disabled={!draft.trim()}
+              disabled={!draft.trim() || sending}
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#075B43] text-white shadow-sm transition-opacity hover:bg-[#047857] disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Send className="h-4 w-4" />
@@ -343,6 +381,12 @@ export function LiveChatDrawer({ open, onClose, onMarkRead, onNavigate }: LiveCh
             <p className="mt-2 text-center text-[10px] text-[#94A3B8]">
               Butuh peta jadwal? Buka menu Cuaca Laut &amp; Jadwal Kapal di aplikasi ini.
             </p>
+          )}
+          {sending && (
+            <p className="mt-1.5 text-center text-[11px] font-semibold text-[#64748B]">Mengirim…</p>
+          )}
+          {errorMsg && (
+            <p role="alert" className="mt-1.5 text-center text-[11px] font-semibold text-rose-600">{errorMsg}</p>
           )}
         </form>
       </div>

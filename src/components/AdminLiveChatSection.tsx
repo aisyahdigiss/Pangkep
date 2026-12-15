@@ -9,14 +9,15 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { getAdminToken } from "../api";
 import {
-  adminReply,
   chatStatusLabel,
-  deleteSession,
+  deleteSessionRemote,
+  fetchAllSessions,
   fmtWita,
   lastMessage,
-  markSessionDone,
-  readSessions,
+  markSessionDoneRemote,
+  sendMessageRemote,
   subscribeSessions,
   topTopic,
   type ChatSession,
@@ -69,19 +70,39 @@ interface AdminLiveChatSectionProps {
 }
 
 export function AdminLiveChatSection({ onNotify }: AdminLiveChatSectionProps) {
-  const [sessions, setSessions] = useState<ChatSession[]>(() => readSessions());
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<StatusFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [showTemplates, setShowTemplates] = useState(false);
 
-  // Sinkron real-time dari pengunjung tanpa refresh (storage/BroadcastChannel/polling).
+  // Ambil dari server + polling 3 detik agar chat antar perangkat sinkron.
   useEffect(() => {
-    const sync = () => setSessions(readSessions());
+    let cancelled = false;
+    const sync = () => {
+      fetchAllSessions(getAdminToken())
+        .then((rows) => {
+          if (cancelled) return;
+          setSessions(rows);
+          setLoading(false);
+          setLoadError("");
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setLoading(false);
+          setLoadError(err instanceof Error ? err.message : "Gagal memuat chat dari server.");
+        });
+    };
     sync();
-    const stop = subscribeSessions(sync);
-    return stop;
+    const stop = subscribeSessions(sync, true);
+    return () => {
+      cancelled = true;
+      stop();
+    };
   }, []);
 
   const stats = useMemo(() => {
@@ -117,27 +138,53 @@ export function AdminLiveChatSection({ onNotify }: AdminLiveChatSectionProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtered]);
 
-  const handleReply = () => {
-    if (!selected || !draft.trim()) return;
-    setSessions(adminReply(selected.id, draft));
-    setDraft("");
-    setShowTemplates(false);
-    onNotify(`Balasan terkirim ke ${selected.visitorName}.`, "success");
+  const handleReply = async () => {
+    if (!selected || !draft.trim() || busy) return;
+    setBusy(true);
+    try {
+      await sendMessageRemote(selected.id, "admin", draft, getAdminToken());
+      const rows = await fetchAllSessions(getAdminToken());
+      setSessions(rows);
+      setDraft("");
+      setShowTemplates(false);
+      onNotify(`Balasan terkirim ke ${selected.visitorName}.`, "success");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Gagal mengirim balasan.", "error");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleDone = () => {
-    if (!selected) return;
-    setSessions(markSessionDone(selected.id));
-    onNotify(`Sesi ${selected.id} ditandai selesai.`, "success");
+  const handleDone = async () => {
+    if (!selected || busy) return;
+    setBusy(true);
+    try {
+      await markSessionDoneRemote(selected.id, getAdminToken());
+      const rows = await fetchAllSessions(getAdminToken());
+      setSessions(rows);
+      onNotify(`Sesi ${selected.id} ditandai selesai.`, "success");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Gagal menandai sesi selesai.", "error");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleDelete = () => {
-    if (!selected) return;
+  const handleDelete = async () => {
+    if (!selected || busy) return;
     if (!window.confirm(`Hapus riwayat chat ${selected.visitorName} (${selected.id})? Tindakan ini tidak bisa dibatalkan.`)) return;
-    const rest = deleteSession(selected.id);
-    setSessions(rest);
-    setSelectedId(rest[0]?.id ?? null);
-    onNotify("Riwayat chat dihapus.", "success");
+    setBusy(true);
+    try {
+      await deleteSessionRemote(selected.id, getAdminToken());
+      const rows = await fetchAllSessions(getAdminToken());
+      setSessions(rows);
+      setSelectedId(rows[0]?.id ?? null);
+      onNotify("Riwayat chat dihapus.", "success");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Gagal menghapus riwayat chat.", "error");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const exportCsv = () => {
@@ -277,12 +324,21 @@ export function AdminLiveChatSection({ onNotify }: AdminLiveChatSectionProps) {
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
             </span>
-            Live • tersinkron otomatis
+            Live • server • tersinkron antar perangkat
           </span>
         </div>
       </div>
 
-      {sessions.length === 0 ? (
+      {loading && sessions.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[#172B25]/15 bg-white p-8 text-center">
+          <p className="text-sm font-bold text-[#172B25]">Memuat chat dari server…</p>
+        </div>
+      ) : loadError && sessions.length === 0 ? (
+        <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-center">
+          <p className="text-sm font-bold text-rose-700">Gagal memuat chat</p>
+          <p className="mt-1 text-xs text-rose-600">{loadError}</p>
+        </div>
+      ) : sessions.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[#172B25]/15 bg-white p-8 text-center">
           <MessageCircle className="mx-auto h-8 w-8 text-[#059669]" />
           <p className="mt-2 text-sm font-bold text-[#172B25]">Belum ada sesi live chat</p>
@@ -359,15 +415,16 @@ export function AdminLiveChatSection({ onNotify }: AdminLiveChatSectionProps) {
                   </span>
                   <button
                     type="button"
-                    onClick={handleDone}
-                    disabled={selected.status === "done"}
+                    onClick={() => void handleDone()}
+                    disabled={selected.status === "done" || busy}
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#075B43] px-3 text-[11px] font-bold text-white hover:bg-[#047857] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" /> Tandai Selesai
                   </button>
                   <button
                     type="button"
-                    onClick={handleDelete}
+                    onClick={() => void handleDelete()}
+                    disabled={busy}
                     aria-label="Hapus riwayat sesi ini"
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 text-[11px] font-bold text-rose-700 hover:bg-rose-600 hover:text-white"
                   >
@@ -450,7 +507,7 @@ export function AdminLiveChatSection({ onNotify }: AdminLiveChatSectionProps) {
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    handleReply();
+                    void handleReply();
                   }}
                   className="border-t border-[#172B25]/8 bg-white px-4 py-3"
                 >
@@ -472,7 +529,7 @@ export function AdminLiveChatSection({ onNotify }: AdminLiveChatSectionProps) {
                     <div className="flex shrink-0 flex-col gap-1.5">
                       <button
                         type="submit"
-                        disabled={!draft.trim()}
+                        disabled={!draft.trim() || busy}
                         className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#075B43] px-3.5 text-xs font-bold text-white hover:bg-[#047857] disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Send className="h-3.5 w-3.5" /> Kirim Balasan

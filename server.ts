@@ -478,6 +478,144 @@ function cleanShipText(value: unknown, max: number, fallback = ""): string {
   return String(value).replace(/\s+/g, " ").trim().slice(0, max);
 }
 
+const CHAT_TOPICS = ["Wisata", "Kapal", "UMKM", "Umum"] as const;
+type ChatTopicServer = (typeof CHAT_TOPICS)[number];
+type ChatRoleServer = "visitor" | "auto" | "admin";
+type ChatStatusServer = "pending" | "replied" | "done";
+
+function newChatSessionId(): string {
+  return `PKP-CHAT-${Math.floor(1000 + Math.random() * 9000)}`;
+}
+function newVisitorLabel(): string {
+  return `Wisatawan #${Math.floor(1000 + Math.random() * 9000)}`;
+}
+function msgId(): string {
+  return `m-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
+}
+function cleanChatText(value: unknown): string {
+  return typeof value === "string" ? value.trim().slice(0, 2000) : "";
+}
+function cleanChatTopic(value: unknown): ChatTopicServer {
+  const v = String(value ?? "Umum");
+  return (CHAT_TOPICS as readonly string[]).includes(v) ? (v as ChatTopicServer) : "Umum";
+}
+function chatStatusFromDb(v: unknown): ChatStatusServer {
+  const s = String(v ?? "pending");
+  return s === "replied" || s === "done" ? s : "pending";
+}
+function chatRoleFromDb(v: unknown): ChatRoleServer {
+  const s = String(v ?? "visitor");
+  return s === "admin" || s === "auto" ? s : "visitor";
+}
+
+interface ChatSessionRow {
+  id: string;
+  visitor_name: string;
+  visitor_token: string;
+  topic: ChatTopicServer;
+  status: ChatStatusServer;
+  visitor_seen_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+async function getChatSessionRow(sessionId: string): Promise<ChatSessionRow | null> {
+  const db = getDb();
+  const res = await db.execute({ sql: "SELECT * FROM chat_sessions WHERE id = ?", args: [sessionId] });
+  const r = res.rows[0] as Record<string, unknown> | undefined;
+  if (!r) return null;
+  return {
+    id: String(r.id),
+    visitor_name: String(r.visitor_name ?? ""),
+    visitor_token: String(r.visitor_token ?? ""),
+    topic: cleanChatTopic(r.topic),
+    status: chatStatusFromDb(r.status),
+    visitor_seen_at: String(r.visitor_seen_at ?? ""),
+    created_at: String(r.created_at ?? ""),
+    updated_at: String(r.updated_at ?? ""),
+  };
+}
+
+async function getChatSessionPayload(sessionId: string) {
+  const db = getDb();
+  const sres = await db.execute({ sql: "SELECT * FROM chat_sessions WHERE id = ?", args: [sessionId] });
+  const sr = sres.rows[0] as Record<string, unknown> | undefined;
+  if (!sr) return null;
+  const mres = await db.execute({
+    sql: "SELECT * FROM chat_messages WHERE session_id = ? ORDER BY created_at ASC, id ASC",
+    args: [sessionId],
+  });
+  return {
+    id: String(sr.id),
+    visitorName: String(sr.visitor_name ?? ""),
+    topic: cleanChatTopic(sr.topic),
+    status: chatStatusFromDb(sr.status),
+    createdAt: String(sr.created_at ?? ""),
+    updatedAt: String(sr.updated_at ?? ""),
+    visitorSeenAt: String(sr.visitor_seen_at ?? ""),
+    visitorToken: String(sr.visitor_token ?? ""),
+    messages: mres.rows.map((r) => {
+      const mr = r as Record<string, unknown>;
+      return { id: String(mr.id), role: chatRoleFromDb(mr.role), text: String(mr.text ?? ""), at: String(mr.created_at ?? "") };
+    }),
+  };
+}
+
+async function getAllChatSessionsPayload() {
+  const db = getDb();
+  const sres = await db.execute("SELECT * FROM chat_sessions ORDER BY updated_at DESC");
+  const mres = await db.execute("SELECT * FROM chat_messages ORDER BY created_at ASC, id ASC");
+  const byId = new Map<string, { id: string; role: ChatRoleServer; text: string; at: string }[]>();
+  for (const r of mres.rows) {
+    const mr = r as Record<string, unknown>;
+    const sid = String(mr.session_id);
+    const arr = byId.get(sid) ?? [];
+    arr.push({ id: String(mr.id), role: chatRoleFromDb(mr.role), text: String(mr.text ?? ""), at: String(mr.created_at ?? "") });
+    byId.set(sid, arr);
+  }
+  return sres.rows.map((r) => {
+    const sr = r as Record<string, unknown>;
+    const id = String(sr.id);
+    return {
+      id,
+      visitorName: String(sr.visitor_name ?? ""),
+      topic: cleanChatTopic(sr.topic),
+      status: chatStatusFromDb(sr.status),
+      createdAt: String(sr.created_at ?? ""),
+      updatedAt: String(sr.updated_at ?? ""),
+      visitorSeenAt: String(sr.visitor_seen_at ?? ""),
+      visitorToken: String(sr.visitor_token ?? ""),
+      messages: byId.get(id) ?? [],
+    };
+  });
+}
+
+function isAdminRequest(req: AuthedRequest): boolean {
+  const payload = extractBearer(req);
+  return !!payload && payload.role === "admin";
+}
+
+async function insertChatMessage(sessionId: string, role: ChatRoleServer, text: string): Promise<string> {
+  const db = getDb();
+  const at = new Date().toISOString();
+  const id = msgId();
+  await db.execute({
+    sql: "INSERT INTO chat_messages (id, session_id, role, text, created_at) VALUES (?, ?, ?, ?, ?)",
+    args: [id, sessionId, role, text, at],
+  });
+  await db.execute({
+    sql: `UPDATE chat_sessions SET updated_at = ?,
+      status = CASE
+        WHEN ? = 'visitor' AND status = 'done' THEN 'pending'
+        WHEN ? = 'admin' AND status = 'pending' THEN 'replied'
+        ELSE status END,
+      visitor_seen_at = CASE WHEN ? = 'visitor' THEN ? ELSE visitor_seen_at END
+      WHERE id = ?`,
+    args: [at, role, role, role, at, sessionId],
+  });
+  return at;
+}
+
 function mapEventRow(row: Record<string, unknown>) {
   return {
     id: Number(row.id),
@@ -663,6 +801,165 @@ export async function createApp() {
     } catch (err) {
       console.error("Ship schedules list error:", err);
       res.status(500).json({ error: "Gagal memuat jadwal kapal kepulauan." });
+    }
+  });
+
+  // Live Chat Pengunjung <-> Super Admin (tersimpan di database, sinkron antar perangkat via polling)
+  app.post("/api/chat/sessions", async (req, res) => {
+    try {
+      const topic = cleanChatTopic(req.body?.topic);
+      const rawName = typeof req.body?.visitorName === "string" ? req.body.visitorName.trim().slice(0, 60) : "";
+      const visitorName = rawName || newVisitorLabel();
+      const db = getDb();
+      const now = new Date().toISOString();
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const id = newChatSessionId();
+        const token = crypto.randomBytes(24).toString("hex");
+        try {
+          await db.execute({
+            sql: "INSERT INTO chat_sessions (id, visitor_name, visitor_token, topic, status, visitor_seen_at, created_at, updated_at) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)",
+            args: [id, visitorName, token, topic, now, now, now],
+          });
+          const payload = await getChatSessionPayload(id);
+          res.status(201).json({ session: payload });
+          return;
+        } catch (e) {
+          const msg = String((e as Error)?.message ?? "");
+          if (msg.includes("UNIQUE") || msg.includes("constraint")) continue;
+          throw e;
+        }
+      }
+      res.status(503).json({ error: "Gagal membuat sesi chat. Coba lagi sebentar." });
+    } catch (err) {
+      console.error("Chat create session error:", err);
+      res.status(500).json({ error: "Gagal membuat sesi chat." });
+    }
+  });
+
+  app.get("/api/chat/sessions/:id", async (req, res) => {
+    try {
+      const payload = await getChatSessionPayload(String(req.params.id || ""));
+      if (!payload) {
+        res.status(404).json({ error: "Sesi chat tidak ditemukan." });
+        return;
+      }
+      const supplied = String(req.headers["x-chat-token"] || "");
+      if (!isAdminRequest(req) && supplied !== payload.visitorToken) {
+        res.status(403).json({ error: "Token sesi tidak valid." });
+        return;
+      }
+      res.json({ session: payload });
+    } catch (err) {
+      console.error("Chat get session error:", err);
+      res.status(500).json({ error: "Gagal memuat sesi chat." });
+    }
+  });
+
+  app.post("/api/chat/sessions/:id/messages", async (req, res) => {
+    try {
+      const sessionId = String(req.params.id || "");
+      const row = await getChatSessionRow(sessionId);
+      if (!row) {
+        res.status(404).json({ error: "Sesi chat tidak ditemukan." });
+        return;
+      }
+      const supplied = String(req.headers["x-chat-token"] || "");
+      const isAdmin = isAdminRequest(req);
+      const roleRaw = String(req.body?.role || (isAdmin ? "admin" : "visitor"));
+      const requestedRole: ChatRoleServer = roleRaw === "admin" ? "admin" : roleRaw === "auto" ? "auto" : "visitor";
+      if (!isAdmin && requestedRole === "admin") {
+        res.status(403).json({ error: "Hanya Super Admin yang dapat mengirim sebagai admin." });
+        return;
+      }
+      if (!isAdmin && supplied !== row.visitor_token) {
+        res.status(403).json({ error: "Token sesi tidak valid." });
+        return;
+      }
+      const text = cleanChatText(req.body?.text);
+      if (!text) {
+        res.status(400).json({ error: "Pesan tidak boleh kosong." });
+        return;
+      }
+      await insertChatMessage(sessionId, requestedRole, text);
+      const payload = await getChatSessionPayload(sessionId);
+      res.status(201).json({ session: payload });
+    } catch (err) {
+      console.error("Chat post message error:", err);
+      res.status(500).json({ error: "Gagal mengirim pesan." });
+    }
+  });
+
+  app.post("/api/chat/sessions/:id/read", async (req, res) => {
+    try {
+      const sessionId = String(req.params.id || "");
+      const row = await getChatSessionRow(sessionId);
+      if (!row) {
+        res.status(404).json({ error: "Sesi chat tidak ditemukan." });
+        return;
+      }
+      const supplied = String(req.headers["x-chat-token"] || "");
+      if (!isAdminRequest(req) && supplied !== row.visitor_token) {
+        res.status(403).json({ error: "Token sesi tidak valid." });
+        return;
+      }
+      const db = getDb();
+      await db.execute({ sql: "UPDATE chat_sessions SET visitor_seen_at = ? WHERE id = ?", args: [new Date().toISOString(), sessionId] });
+      const payload = await getChatSessionPayload(sessionId);
+      res.json({ session: payload });
+    } catch (err) {
+      console.error("Chat mark read error:", err);
+      res.status(500).json({ error: "Gagal menandai pesan terbaca." });
+    }
+  });
+
+  app.get("/api/admin/chat/sessions", requireAdmin, async (_req, res) => {
+    try {
+      const sessions = await getAllChatSessionsPayload();
+      res.json({ sessions });
+    } catch (err) {
+      console.error("Admin chat list error:", err);
+      res.status(500).json({ error: "Gagal memuat daftar chat." });
+    }
+  });
+
+  app.patch("/api/admin/chat/sessions/:id", requireAdmin, async (req, res) => {
+    try {
+      const sessionId = String(req.params.id || "");
+      const row = await getChatSessionRow(sessionId);
+      if (!row) {
+        res.status(404).json({ error: "Sesi chat tidak ditemukan." });
+        return;
+      }
+      const statusRaw = String(req.body?.status || "");
+      if (statusRaw !== "done") {
+        res.status(400).json({ error: "Status yang didukung: done." });
+        return;
+      }
+      const db = getDb();
+      await db.execute({ sql: "UPDATE chat_sessions SET status = 'done', updated_at = ? WHERE id = ?", args: [new Date().toISOString(), sessionId] });
+      const payload = await getChatSessionPayload(sessionId);
+      res.json({ session: payload });
+    } catch (err) {
+      console.error("Admin chat patch error:", err);
+      res.status(500).json({ error: "Gagal memperbarui sesi chat." });
+    }
+  });
+
+  app.delete("/api/admin/chat/sessions/:id", requireAdmin, async (req, res) => {
+    try {
+      const sessionId = String(req.params.id || "");
+      const db = getDb();
+      const row = await getChatSessionRow(sessionId);
+      if (!row) {
+        res.status(404).json({ error: "Sesi chat tidak ditemukan." });
+        return;
+      }
+      await db.execute({ sql: "DELETE FROM chat_messages WHERE session_id = ?", args: [sessionId] });
+      await db.execute({ sql: "DELETE FROM chat_sessions WHERE id = ?", args: [sessionId] });
+      res.json({ message: "Sesi chat dihapus." });
+    } catch (err) {
+      console.error("Admin chat delete error:", err);
+      res.status(500).json({ error: "Gagal menghapus sesi chat." });
     }
   });
 

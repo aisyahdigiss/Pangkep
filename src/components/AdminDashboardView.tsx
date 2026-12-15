@@ -27,7 +27,7 @@ import type {
   ShipScheduleInput,
 } from "../types";
 import { AdminLiveChatSection } from "./AdminLiveChatSection";
-import { readSessions, subscribeSessions } from "../lib/liveChat";
+import { fetchAllSessions, subscribeSessions } from "../lib/liveChat";
 import {
   AdminBudayaSection,
   AdminDataTools,
@@ -87,12 +87,21 @@ export function AdminDashboardView({
   const [liveChatPending, setLiveChatPending] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
     const syncChatBadge = () => {
-      setLiveChatPending(readSessions().filter((s) => s.status === "pending").length);
+      if (!getAdminToken()) return;
+      fetchAllSessions(getAdminToken())
+        .then((rows) => {
+          if (!cancelled) setLiveChatPending(rows.filter((s) => s.status === "pending").length);
+        })
+        .catch(() => {});
     };
     syncChatBadge();
-    const stopChat = subscribeSessions(syncChatBadge);
-    return stopChat;
+    const stopChat = subscribeSessions(syncChatBadge, true);
+    return () => {
+      cancelled = true;
+      stopChat();
+    };
   }, []);
 
   const [overview, setOverview] = useState<{

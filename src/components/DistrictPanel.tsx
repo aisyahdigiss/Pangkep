@@ -21,6 +21,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { fetchVillages, type Village } from "../lib/wilayah";
+import { imageFallbackHandler } from "../lib/imageCompress";
 import { districtUmkmCount, districtUmkmListings } from "../lib/umkmCounts";
 import type { AppPage, Place } from "../types";
 
@@ -124,8 +125,20 @@ export function DistrictPanel({ district, places, onClose, onNavigate, onSelectP
     document.addEventListener("keydown", onKey);
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    // Push a history entry so the browser Back button closes this panel
+    // instead of leaving the page.
+    let pushed = false;
+    try {
+      window.history.pushState({ pkPanel: "district" }, "", window.location.hash || "#about-pangkep");
+      pushed = true;
+    } catch {
+      pushed = false;
+    }
+    const onPop = () => onClose();
+    if (pushed) window.addEventListener("popstate", onPop);
     return () => {
       document.removeEventListener("keydown", onKey);
+      if (pushed) window.removeEventListener("popstate", onPop);
       document.body.style.overflow = prevOverflow;
     };
   }, [district, onClose]);
@@ -336,6 +349,7 @@ export function DistrictPanel({ district, places, onClose, onNavigate, onSelectP
                           <img
                             src={p.image_url}
                             alt={p.name}
+                            onError={imageFallbackHandler("/src/assets/images/pangkep_umkm_dange_craft_1797221896093.jpg")}
                             className="h-16 w-16 shrink-0 rounded-xl object-cover"
                             loading="lazy"
                           />

@@ -13,12 +13,14 @@ import {
   Sparkles,
   Store,
   TreePalm,
+  Ship,
   UtensilsCrossed,
   Waves,
   Wheat,
   type LucideIcon,
 } from "lucide-react";
 import { DistrictPanel, type DistrictDetail } from "./DistrictPanel";
+import { MarineInfoPanel } from "./MarineInfoPanel";
 import { districtUmkmCount, totalUmkmCount } from "../lib/umkmCounts";
 import type { AppPage, Place } from "../types";
 
@@ -297,6 +299,7 @@ interface AboutPangkepViewProps {
 export function AboutPangkepView({ places, onSelectPlace, onNavigate }: AboutPangkepViewProps) {
   const [tab, setTab] = useState<FilterTab>("all");
   const [selected, setSelected] = useState<DistrictDetail | null>(null);
+  const [marineOpen, setMarineOpen] = useState(false);
 
   const totalUmkm = totalUmkmCount(places);
 
@@ -357,7 +360,8 @@ export function AboutPangkepView({ places, onSelectPlace, onNavigate }: AboutPan
         <div className="relative flex h-full flex-col justify-end p-5 sm:p-8">
           <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-white/12 px-3 py-1.5 text-[10px] font-bold tracking-wide text-white ring-1 ring-white/25 backdrop-blur-md sm:text-[11px]">
             <Building2 className="h-3.5 w-3.5" />
-            Live API wilayah.id • Kode 73.10
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                Wilayah.id • Kode 73.10
           </span>
           <h1 className="mt-3 max-w-xl text-[26px] leading-tight font-extrabold tracking-tight text-white drop-shadow-lg sm:text-3xl lg:text-[34px]">
             About Pangkep — Bumi Tiga Dimensi
@@ -376,6 +380,14 @@ export function AboutPangkepView({ places, onSelectPlace, onNavigate }: AboutPan
                 {pill}
               </span>
             ))}
+            <button
+              type="button"
+              onClick={() => setMarineOpen(true)}
+              className="inline-flex min-h-[30px] items-center gap-1.5 rounded-full border border-sky-200/40 bg-sky-400/25 px-3 py-1.5 text-[11px] font-bold text-white backdrop-blur-md transition-colors hover:bg-sky-400/40"
+            >
+              <Ship className="h-3 w-3 shrink-0" />
+              Cek Cuaca Laut &amp; Jadwal Kapal
+            </button>
           </div>
         </div>
       </section>
@@ -611,6 +623,8 @@ export function AboutPangkepView({ places, onSelectPlace, onNavigate }: AboutPan
           onSelectPlace(place);
         }}
       />
+
+      <MarineInfoPanel open={marineOpen} onClose={() => setMarineOpen(false)} />
     </div>
   );
 }

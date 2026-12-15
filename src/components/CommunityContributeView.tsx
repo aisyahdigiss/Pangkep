@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Clock, Send, ShieldCheck, XCircle } from "lucide-react";
 import { api } from "../api";
+import { DISTRICT_NAME_TO_CODE, PANGKEP_REGION_NAMES, fetchVillages, type Village } from "../lib/wilayah";
+import { compressImageFile, imageFallbackHandler } from "../lib/imageCompress";
 import type { Contribution, Place, UserProfile } from "../types";
 
 interface CommunityContributeViewProps {
@@ -27,6 +29,10 @@ export function CommunityContributeView({
   const [address, setAddress] = useState("");
   const [description, setDescription] = useState("");
   const [photoUrl, setPhotoUrl] = useState("");
+  const [villages, setVillages] = useState<Village[]>([]);
+  const [village, setVillage] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<"qris" | "bayar_nanti">("bayar_nanti");
+  const [qrisImageUrl, setQrisImageUrl] = useState("");
   const [contactInfo, setContactInfo] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -41,12 +47,24 @@ export function CommunityContributeView({
   };
 
   useEffect(() => {
+    let active = true;
+    const code = DISTRICT_NAME_TO_CODE[region];
+    setVillage("");
+    if (!code) { setVillages([]); return; }
+    fetchVillages(code).then((list) => { if (active) setVillages(list); }).catch(() => { if (active) setVillages([]); });
+    return () => { active = false; };
+  }, [region]);
+
+  useEffect(() => {
     loadMine();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (title.trim().length < 3) return onNotify("Judul minimal 3 karakter.", "error");
+    if (description.trim().length < 10) return onNotify("Deskripsi minimal 10 karakter.", "error");
+    if (contributionType === "umkm" && paymentMethod === "qris" && !qrisImageUrl) return onNotify("Upload foto QRIS atau pilih Belum Punya QRIS.", "error");
     setSubmitting(true);
     try {
       const res = await api.submitContribution({
@@ -56,6 +74,9 @@ export function CommunityContributeView({
         title,
         categoryLabel,
         region,
+        village: village || undefined,
+        paymentMethod: contributionType === "umkm" ? paymentMethod : undefined,
+        qrisImageUrl: contributionType === "umkm" && paymentMethod === "qris" ? qrisImageUrl || undefined : undefined,
         address: address.trim() || undefined,
         description,
         photoUrl: photoUrl.trim() || undefined,
@@ -200,14 +221,54 @@ export function CommunityContributeView({
 
           <div>
             <label className="text-xs font-bold text-[#172B25]">Kecamatan / Wilayah</label>
-            <input
-              type="text"
+            <select
               value={region}
               onChange={(e) => setRegion(e.target.value)}
-              placeholder="Contoh: Balocci, Bungoro, Liukang..."
               className="mt-1.5 h-11 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3.5 text-sm focus:border-[#047857] focus:bg-white focus:outline-none"
-            />
+            >
+              {(regions.length >= 13 ? PANGKEP_REGION_NAMES : regions).map((r) => (
+                <option key={r} value={r}>{r}</option>
+              ))}
+            </select>
           </div>
+
+          <div>
+            <label className="text-xs font-bold text-[#172B25]">Desa/Kelurahan (wilayah.id)</label>
+            <select
+              value={village}
+              onChange={(e) => setVillage(e.target.value)}
+              className="mt-1.5 h-11 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3.5 text-sm focus:border-[#047857] focus:bg-white focus:outline-none"
+            >
+              <option value="">Pilih Desa/Kelurahan (opsional)</option>
+              {villages.map((v) => (
+                <option key={v.code} value={v.name}>{v.type} {v.name}</option>
+              ))}
+            </select>
+            <p className="mt-1 text-[10px] text-[#64748B]">{villages.length} desa/kelurahan · Kec. {region}</p>
+          </div>
+
+          {contributionType === "umkm" && (
+            <div className="md:col-span-2">
+              <span className="text-xs font-bold text-[#172B25]">Pembayaran UMKM</span>
+              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {[
+                  { id: "qris" as const, label: "Punya QRIS" },
+                  { id: "bayar_nanti" as const, label: "Belum Punya QRIS (Bayar Nanti/COD)" },
+                ].map((opt) => (
+                  <button key={opt.id} type="button" onClick={() => setPaymentMethod(opt.id)} className={`min-h-[44px] rounded-xl border px-3 text-xs font-bold ${paymentMethod === opt.id ? "border-[#075B43] bg-[#ECFDF5] text-[#075B43]" : "border-[#172B25]/12 bg-white text-[#64748B]"}`}>{opt.label}</button>
+                ))}
+              </div>
+              {paymentMethod === "qris" && (
+                <div className="mt-3">
+                  <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-full border border-[#075B43]/30 bg-[#ECFDF5] px-4 text-xs font-bold text-[#075B43]">
+                    <span>{qrisImageUrl ? "Ganti Foto QRIS" : "Upload Foto QRIS"}</span>
+                    <input type="file" accept="image/*" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { setQrisImageUrl(await compressImageFile(f)); onNotify("Foto QRIS terkompresi dan siap.", "success"); } catch (err) { onNotify(err instanceof Error ? err.message : "Gagal memproses foto QRIS", "error"); } }} />
+                  </label>
+                  {qrisImageUrl && <img src={qrisImageUrl} alt="QRIS" onError={imageFallbackHandler("/src/assets/images/pangkep_umkm_dange_craft_1797221896093.jpg")} className="mt-2 h-32 w-32 rounded-xl object-cover" />}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="md:col-span-2">
             <label className="text-xs font-bold text-[#172B25]">Alamat / Patokan Lokasi</label>
@@ -235,7 +296,13 @@ export function CommunityContributeView({
           </div>
 
           <div>
-            <label className="text-xs font-bold text-[#172B25]">Tautan Foto (Opsional)</label>
+            <label className="text-xs font-bold text-[#172B25]">Foto Lokasi/Produk (Opsional)</label>
+            <label className="mt-1.5 inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-[#075B43]/30 bg-[#ECFDF5] px-4 text-xs font-bold text-[#075B43]">
+              <span>Upload Foto (terkompresi)</span>
+              <input type="file" accept="image/*" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { setPhotoUrl(await compressImageFile(f)); onNotify("Foto terkompresi dan siap dikirim.", "success"); } catch (err) { onNotify(err instanceof Error ? err.message : "Gagal mengompres foto", "error"); } }} />
+            </label>
+            {photoUrl.startsWith("data:") && <img src={photoUrl} alt="Pratinjau foto" onError={imageFallbackHandler("/src/assets/images/rammang_rammang_hero_1797221897340.jpg")} className="mt-2 h-24 w-36 rounded-xl object-cover" />}
+            <label className="mt-3 block text-xs font-bold text-[#172B25]">…atau Tautan Foto</label>
             <input
               type="url"
               value={photoUrl}

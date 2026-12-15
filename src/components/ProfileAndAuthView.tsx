@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Calendar,
+  DoorClosed,
+  ImagePlus,
+  QrCode,
   CheckCircle2,
   ChevronRight,
   Clock,
@@ -22,6 +25,8 @@ import {
   Users,
 } from "lucide-react";
 import { api, setAuthToken } from "../api";
+import { DISTRICT_NAME_TO_CODE, fetchVillages, type Village } from "../lib/wilayah";
+import { compressImageFile, imageFallbackHandler } from "../lib/imageCompress";
 import type {
   AppPage,
   Place,
@@ -76,6 +81,10 @@ const PANGKEP_REGIONS = [
   "Liukang Kalmas",
   "Liukang Tangaya",
 ];
+
+const REGION_TO_CODE = DISTRICT_NAME_TO_CODE;
+
+const PRODUCT_FALLBACK = "/src/assets/images/pangkep_umkm_dange_craft_1797221896093.jpg";
 
 const DEMO_ACCOUNTS = [
   { role: "Admin", email: "admin@explorepangkep.id", password: "admin123" },
@@ -133,11 +142,24 @@ export function ProfileAndAuthView({
   const [businessName, setBusinessName] = useState("");
   const [businessCategory, setBusinessCategory] = useState("Oleh-oleh");
   const [region, setRegion] = useState("Pangkajene");
+  const [villages, setVillages] = useState<Village[]>([]);
+  const [village, setVillage] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<"qris" | "bayar_nanti">("bayar_nanti");
+  const [qrisImageUrl, setQrisImageUrl] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
 
   const [regPrefs, setRegPrefs] = useState<string[]>(["alam", "kuliner"]);
   const [submitting, setSubmitting] = useState(false);
   const [showMatcher, setShowMatcher] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const code = REGION_TO_CODE[region];
+    setVillage("");
+    if (!code) { setVillages([]); return; }
+    fetchVillages(code).then((list) => { if (active) setVillages(list); }).catch(() => { if (active) setVillages([]); });
+    return () => { active = false; };
+  }, [region]);
 
   const favoritePlaces = places.filter((p) => favoriteIds.includes(p.id));
 
@@ -172,6 +194,13 @@ export function ProfileAndAuthView({
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (authMode === "register" && signupRole === "umkm") {
+      if (ownerName.trim().length < 2) return onNotify("Nama pemilik minimal 2 karakter.", "error");
+      if (businessName.trim().length < 2) return onNotify("Nama usaha/toko minimal 2 karakter.", "error");
+      if (normalizeWa(whatsapp || phone).length < 10) return onNotify("Nomor WhatsApp toko tidak valid (min. 10 digit).", "error");
+      if (paymentMethod === "qris" && !qrisImageUrl) return onNotify("Upload gambar QRIS atau pilih Belum Punya QRIS.", "error");
+      if (email.trim() && !email.includes("@")) return onNotify("Format email tidak valid.", "error");
+    }
     setSubmitting(true);
     try {
       if (authMode === "register") {
@@ -187,6 +216,9 @@ export function ProfileAndAuthView({
                 businessName,
                 businessCategory,
                 region,
+                village: village || undefined,
+                paymentMethod,
+                qrisImageUrl: paymentMethod === "qris" ? qrisImageUrl : undefined,
                 whatsapp: normalizeWa(whatsapp || phone),
               }
             : {
@@ -430,6 +462,22 @@ export function ProfileAndAuthView({
                     </select>
                   </div>
                   <div>
+                    <label className="text-xs font-bold text-[#172B25]">Desa/Kelurahan</label>
+                    <select
+                      value={village}
+                      onChange={(e) => setVillage(e.target.value)}
+                      className="mt-1.5 h-11 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm focus:border-[#059669] focus:bg-white focus:outline-none"
+                    >
+                      <option value="">Pilih Desa/Kelurahan (opsional)</option>
+                      {villages.map((v) => (
+                        <option key={v.code} value={v.name}>
+                          {v.type} {v.name}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-[10px] text-[#64748B]">{villages.length} desa/kelurahan di Kec. {region} (wilayah.id 73.10)</p>
+                  </div>
+                  <div>
                     <label className="text-xs font-bold text-[#172B25]">
                       Nomor WhatsApp Toko
                     </label>
@@ -457,6 +505,30 @@ export function ProfileAndAuthView({
                       className="mt-1.5 h-11 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3.5 text-sm focus:border-[#059669] focus:bg-white focus:outline-none"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <span className="text-xs font-bold text-[#172B25]">Pembayaran Toko</span>
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {[
+                      { id: "qris" as const, label: "Punya QRIS", icon: QrCode },
+                      { id: "bayar_nanti" as const, label: "Belum Punya QRIS (Bayar Nanti/COD)", icon: DoorClosed },
+                    ].map((opt) => { const Icon = opt.icon; const active = paymentMethod === opt.id; return (
+                      <button key={opt.id} type="button" onClick={() => setPaymentMethod(opt.id)} className={`flex min-h-[46px] items-center gap-2 rounded-xl border px-3 text-xs font-bold ${active ? "border-[#059669] bg-[#ECFDF5] text-[#047857]" : "border-[#172B25]/12 bg-white text-[#64748B]"}`}>
+                        <Icon className="h-4 w-4" />{opt.label}
+                      </button> ); })}
+                  </div>
+                  {paymentMethod === "qris" && (
+                    <div className="mt-3">
+                      <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-4 text-xs font-bold text-[#047857]">
+                        <ImagePlus className="h-4 w-4" />
+                        <span>{qrisImageUrl ? "Ganti Foto QRIS" : "Upload Foto QRIS"}</span>
+                        <input type="file" accept="image/*" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { setQrisImageUrl(await compressImageFile(f)); onNotify("Foto QRIS terkompresi dan siap.", "success"); } catch (err) { onNotify(err instanceof Error ? err.message : "Gagal memproses foto QRIS", "error"); } }} />
+                      </label>
+                      {qrisImageUrl && <img src={qrisImageUrl} alt="QRIS toko" onError={imageFallbackHandler(PRODUCT_FALLBACK)} className="mt-2 h-36 w-36 rounded-xl object-cover" />}
+                      <p className="mt-1 text-[10px] text-[#64748B]">Otomatis dikompresi maks 1000px, kualitas 0.8.</p>
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1021,12 +1093,21 @@ function ProductManager({
                 <img
                   src={preset.url}
                   alt={preset.label}
+                  onError={imageFallbackHandler(PRODUCT_FALLBACK)}
                   referrerPolicy="no-referrer"
                   className="h-14 w-20 object-cover"
                 />
               </button>
             ))}
           </div>
+        </div>
+        <div className="sm:col-span-2">
+          <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-full border border-[#059669]/30 bg-[#ECFDF5] px-4 text-xs font-bold text-[#047857]">
+            <ImagePlus className="h-4 w-4" />
+            <span>Upload Foto Produk Sendiri</span>
+            <input type="file" accept="image/*" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { setImageUrl(await compressImageFile(f)); onNotify("Foto produk terkompresi (maks 1000px).", "success"); } catch (err) { onNotify(err instanceof Error ? err.message : "Gagal mengompres foto", "error"); } }} />
+          </label>
+          {imageUrl.startsWith("data:") && <img src={imageUrl} alt="Pratinjau foto produk" onError={imageFallbackHandler(PRODUCT_FALLBACK)} className="mt-2 h-24 w-36 rounded-xl object-cover" />}
         </div>
         <div className="sm:col-span-2">
           <button
@@ -1056,6 +1137,7 @@ function ProductManager({
               <img
                 src={product.image_url || IMAGE_PRESETS[0].url}
                 alt={product.name}
+                onError={imageFallbackHandler(PRODUCT_FALLBACK)}
                 referrerPolicy="no-referrer"
                 className="h-16 w-24 shrink-0 rounded-xl object-cover"
               />

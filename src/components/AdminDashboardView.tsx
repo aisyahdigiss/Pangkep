@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { api, getAdminToken, setAdminToken } from "../api";
 import type { Category, Contribution, Place, RegionalEvent, Review } from "../types";
+import { compressImageFile, imageFallbackHandler } from "../lib/imageCompress";
 
 interface AdminDashboardViewProps {
   categories: Category[];
@@ -228,6 +229,17 @@ export function AdminDashboardView({
       await Promise.all([loadOverview(), onRefreshPublicData()]);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : "Gagal menyimpan tempat", "error");
+    }
+  };
+
+  const handleImageFile = async (file: File | undefined, target: "place" | "event") => {
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFile(file);
+      if (target === "place") setFormImageUrl(dataUrl); else setEvImageUrl(dataUrl);
+      onNotify("Foto terkompresi (maks 1000px, kualitas 0.8).", "success");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Gagal mengompres foto", "error");
     }
   };
 
@@ -1002,6 +1014,11 @@ export function AdminDashboardView({
                   placeholder="/src/assets/images/... atau https://..."
                   className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm"
                 />
+                <label className="mt-2 inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border border-[#047857]/30 bg-[#ECFDF5] px-4 text-xs font-bold text-[#047857]">
+                  <span>Upload Foto (terkompresi otomatis)</span>
+                  <input type="file" accept="image/*" className="sr-only" onChange={(e) => void handleImageFile(e.target.files?.[0], "place")} />
+                </label>
+                {formImageUrl && <img src={formImageUrl} alt="Pratinjau foto tempat" onError={imageFallbackHandler("/src/assets/images/rammang_rammang_hero_1797221897340.jpg")} className="mt-2 h-28 w-44 rounded-xl object-cover" />}
               </div>
 
               <label className="flex items-center gap-2 text-xs font-semibold text-[#172B25]">
@@ -1157,6 +1174,11 @@ export function AdminDashboardView({
                   placeholder="/src/assets/images/... atau https://..."
                   className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F5F5F0] px-3 text-sm"
                 />
+                <label className="mt-2 inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border border-[#047857]/30 bg-[#ECFDF5] px-4 text-xs font-bold text-[#047857]">
+                  <span>Upload Foto Event (terkompresi)</span>
+                  <input type="file" accept="image/*" className="sr-only" onChange={(e) => void handleImageFile(e.target.files?.[0], "event")} />
+                </label>
+                {evImageUrl && <img src={evImageUrl} alt="Pratinjau foto event" onError={imageFallbackHandler("/src/assets/images/pangkep_geopark_heritage_1797221896664.jpg")} className="mt-2 h-28 w-44 rounded-xl object-cover" />}
               </div>
 
               {creatingEvent && (

@@ -255,6 +255,15 @@ export function PreferenceMatcherModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewMode, frontPlace, history, likedIds, dislikedIds]);
 
+
+  // Browser Back closes this modal instead of leaving the page (panel entry).
+  useEffect(() => {
+    window.history.pushState({ pkPanel: "preference" }, "", window.location.hash || window.location.pathname);
+    const onPop = () => onClose();
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
   const visibleGridPlaces = useMemo(() => {
     return places.filter((p) => {
       const st = getStatus(p.id);

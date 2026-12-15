@@ -26,6 +26,13 @@ const SESSION_SECRET =
 
 type AccountRole = "pembeli" | "umkm" | "admin";
 
+/** Server logging: silent in production so the deployed console stays clean. */
+function logServerError(...args: unknown[]): void {
+  if (process.env.NODE_ENV !== "production") {
+    console.warn(...args);
+  }
+}
+
 interface TokenPayload {
   userId: number;
   email: string;
@@ -47,7 +54,10 @@ interface UmkmProfileRow {
   business_name: string;
   category: string;
   region: string;
+  village: string | null;
   whatsapp: string;
+  payment_method: string;
+  qris_image_url: string | null;
   place_id: number | null;
   status: string;
   created_at: string;
@@ -62,7 +72,10 @@ function mapUmkmProfile(row: Record<string, unknown> | undefined): UmkmProfileRo
     business_name: String(row.business_name ?? ""),
     category: String(row.category ?? ""),
     region: String(row.region ?? ""),
+    village: row.village == null ? null : String(row.village),
     whatsapp: String(row.whatsapp ?? ""),
+    payment_method: String(row.payment_method ?? "bayar_nanti"),
+    qris_image_url: row.qris_image_url == null ? null : String(row.qris_image_url),
     place_id: row.place_id == null ? null : Number(row.place_id),
     status: String(row.status ?? "pending"),
     created_at: String(row.created_at ?? ""),
@@ -265,6 +278,7 @@ function sanitizeSlug(input: string): string {
 
 function isSafeImageUrl(url: string | undefined | null): boolean {
   if (!url) return true;
+  if (url.startsWith("data:image/")) return url.length <= 1000000;
   if (url.startsWith("/src/assets/") || url.startsWith("/assets/")) return true;
   try {
     const parsed = new URL(url);
@@ -600,7 +614,7 @@ export async function createApp() {
         regions,
       });
     } catch (err) {
-      console.error("Bootstrap error:", err);
+      logServerError("Bootstrap error:", err);
       res.status(500).json({ error: "Gagal memuat data awal aplikasi." });
     }
   });
@@ -622,7 +636,7 @@ export async function createApp() {
         events: result.rows.map((r) => mapEventRow(r as Record<string, unknown>)),
       });
     } catch (err) {
-      console.error("Events query error:", err);
+      logServerError("Events query error:", err);
       res.status(500).json({ error: "Gagal memuat daftar event." });
     }
   });
@@ -647,7 +661,7 @@ export async function createApp() {
       });
       res.json({ places });
     } catch (err) {
-      console.error("Places query error:", err);
+      logServerError("Places query error:", err);
       res.status(500).json({ error: "Gagal mengambil daftar tempat." });
     }
   });
@@ -680,7 +694,7 @@ export async function createApp() {
 
       res.json({ place, reviews: reviewsRes.rows });
     } catch (err) {
-      console.error("Place detail error:", err);
+      logServerError("Place detail error:", err);
       res.status(500).json({ error: "Gagal memuat detail tempat." });
     }
   });
@@ -729,7 +743,7 @@ export async function createApp() {
         message: "Ulasan Anda telah dikirim dan sedang menunggu moderasi admin.",
       });
     } catch (err) {
-      console.error("Submit review error:", err);
+      logServerError("Submit review error:", err);
       res.status(500).json({ error: "Gagal mengirim ulasan." });
     }
   });
@@ -748,6 +762,9 @@ export async function createApp() {
         businessName,
         businessCategory,
         region,
+        village,
+        paymentMethod,
+        qrisImageUrl,
         whatsapp,
       } = req.body ?? {};
       const requestedRole = normalizeRole(rawRole);
@@ -806,15 +823,25 @@ export async function createApp() {
       const userId = Number(inserted.lastInsertRowid);
       let umkm: UmkmProfileRow | null = null;
       if (requestedRole === "umkm") {
+        const cleanPayment = paymentMethod === "qris" ? "qris" : "bayar_nanti";
+        const cleanQris =
+          cleanPayment === "qris" && typeof qrisImageUrl === "string" && qrisImageUrl.trim()
+            ? qrisImageUrl.trim().slice(0, 200000)
+            : null;
+        const cleanVillage =
+          typeof village === "string" && village.trim() ? village.trim().slice(0, 80) : null;
         await db.execute({
-          sql: "INSERT INTO umkm_profiles (user_id, owner_name, business_name, category, region, whatsapp, status) VALUES (?, ?, ?, ?, ?, ?, 'pending')",
+          sql: "INSERT INTO umkm_profiles (user_id, owner_name, business_name, category, region, village, whatsapp, payment_method, qris_image_url, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
           args: [
             userId,
             String(ownerName || name).trim().slice(0, 80),
             String(businessName).trim().slice(0, 120),
             String(businessCategory || "Kuliner").trim().slice(0, 40),
             String(region).trim().slice(0, 60),
+            cleanVillage,
             waNumber,
+            cleanPayment,
+            cleanQris,
           ],
         });
         umkm = await getUmkmProfileForUser(userId);
@@ -840,7 +867,7 @@ export async function createApp() {
         },
       });
     } catch (err) {
-      console.error("Register error:", err);
+      logServerError("Register error:", err);
       res.status(500).json({ error: "Gagal mendaftarkan akun." });
     }
   });
@@ -896,7 +923,7 @@ export async function createApp() {
         },
       });
     } catch (err) {
-      console.error("Login error:", err);
+      logServerError("Login error:", err);
       res.status(500).json({ error: "Gagal masuk ke akun." });
     }
   });
@@ -950,7 +977,7 @@ export async function createApp() {
         },
       });
     } catch (err) {
-      console.error("Auth me error:", err);
+      logServerError("Auth me error:", err);
       res.status(500).json({ error: "Gagal memuat profil pengguna." });
     }
   });
@@ -971,7 +998,7 @@ export async function createApp() {
       }
       res.json({ preferences });
     } catch (err) {
-      console.error("Update preferences error:", err);
+      logServerError("Update preferences error:", err);
       res.status(500).json({ error: "Gagal menyimpan preferensi." });
     }
   });
@@ -986,7 +1013,7 @@ export async function createApp() {
       });
       res.json({ favoriteIds: rows.rows.map((r) => Number(r.place_id)) });
     } catch (err) {
-      console.error("Favorites fetch error:", err);
+      logServerError("Favorites fetch error:", err);
       res.status(500).json({ error: "Gagal memuat daftar favorit." });
     }
   });
@@ -1044,7 +1071,7 @@ export async function createApp() {
         likeCount: Number(likeRes.rows[0]?.like_count ?? 0),
       });
     } catch (err) {
-      console.error("Toggle favorite error:", err);
+      logServerError("Toggle favorite error:", err);
       res.status(500).json({ error: "Gagal memperbarui favorit." });
     }
   });
@@ -1075,7 +1102,7 @@ export async function createApp() {
 
       res.json(generated);
     } catch (err) {
-      console.error("Generate itinerary error:", err);
+      logServerError("Generate itinerary error:", err);
       res.status(500).json({ error: "Gagal menyusun itinerary cerdas." });
     }
   });
@@ -1099,7 +1126,7 @@ export async function createApp() {
         })),
       });
     } catch (err) {
-      console.error("Get itineraries error:", err);
+      logServerError("Get itineraries error:", err);
       res.status(500).json({ error: "Gagal memuat daftar perjalanan." });
     }
   });
@@ -1128,7 +1155,7 @@ export async function createApp() {
         },
       });
     } catch (err) {
-      console.error("Share itinerary lookup error:", err);
+      logServerError("Share itinerary lookup error:", err);
       res.status(500).json({ error: "Gagal membuka itinerary." });
     }
   });
@@ -1169,7 +1196,7 @@ export async function createApp() {
         message: "Itinerary berhasil disimpan ke database.",
       });
     } catch (err) {
-      console.error("Save itinerary error:", err);
+      logServerError("Save itinerary error:", err);
       res.status(500).json({ error: "Gagal menyimpan itinerary." });
     }
   });
@@ -1205,7 +1232,7 @@ export async function createApp() {
       });
       res.json({ message: "Perubahan itinerary disimpan." });
     } catch (err) {
-      console.error("Update itinerary error:", err);
+      logServerError("Update itinerary error:", err);
       res.status(500).json({ error: "Gagal memperbarui itinerary." });
     }
   });
@@ -1225,7 +1252,7 @@ export async function createApp() {
       await db.execute({ sql: "DELETE FROM itineraries WHERE id = ?", args: [id] });
       res.json({ message: "Itinerary dihapus." });
     } catch (err) {
-      console.error("Delete itinerary error:", err);
+      logServerError("Delete itinerary error:", err);
       res.status(500).json({ error: "Gagal menghapus itinerary." });
     }
   });
@@ -1240,7 +1267,7 @@ export async function createApp() {
       });
       res.json({ contributions: rows.rows });
     } catch (err) {
-      console.error("My contributions error:", err);
+      logServerError("My contributions error:", err);
       res.status(500).json({ error: "Gagal memuat daftar kontribusi." });
     }
   });
@@ -1254,6 +1281,9 @@ export async function createApp() {
         title,
         categoryLabel,
         region,
+        village,
+        paymentMethod,
+        qrisImageUrl,
         address,
         description,
         photoUrl,
@@ -1277,13 +1307,22 @@ export async function createApp() {
         res.status(400).json({ error: "URL foto harus menggunakan http atau https." });
         return;
       }
+      const cleanPayment = paymentMethod === "qris" ? "qris" : "bayar_nanti";
+      const cleanQris =
+        typeof qrisImageUrl === "string" &&
+        qrisImageUrl.trim() &&
+        isSafeImageUrl(qrisImageUrl.trim())
+          ? qrisImageUrl.trim().slice(0, 200000)
+          : null;
+      const cleanVillage =
+        typeof village === "string" && village.trim() ? village.trim().slice(0, 80) : null;
 
       const db = getDb();
       const name = req.auth?.name || String(submitterName || "").trim() || "Warga Pangkep";
 
       await db.execute({
-        sql: `INSERT INTO contributions (user_id, submitter_name, contribution_type, place_id, title, category_label, region, address, description, photo_url, contact_info, status)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+        sql: `INSERT INTO contributions (user_id, submitter_name, contribution_type, place_id, title, category_label, region, village, payment_method, qris_image_url, address, description, photo_url, contact_info, status)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
         args: [
           req.auth?.userId ?? null,
           name.slice(0, 80),
@@ -1292,6 +1331,9 @@ export async function createApp() {
           title.trim().slice(0, 120),
           String(categoryLabel || "Wisata Alam").slice(0, 60),
           String(region || "Pangkajene").slice(0, 60),
+          cleanVillage,
+          cleanPayment,
+          cleanQris,
           address ? String(address).trim().slice(0, 200) : null,
           description.trim().slice(0, 1200),
           photoUrl ? String(photoUrl).trim() : null,
@@ -1303,7 +1345,7 @@ export async function createApp() {
         message: "Terima kasih! Kontribusi Anda telah masuk antrean verifikasi admin sebelum dipublikasikan.",
       });
     } catch (err) {
-      console.error("Create contribution error:", err);
+      logServerError("Create contribution error:", err);
       res.status(500).json({ error: "Gagal mengirim kontribusi." });
     }
   });
@@ -1356,7 +1398,7 @@ export async function createApp() {
         photos: result.rows.map((r) => mapGalleryRow(r as Record<string, unknown>)),
       });
     } catch (err) {
-      console.error("Gallery query error:", err);
+      logServerError("Gallery query error:", err);
       res.status(500).json({ error: "Gagal memuat galeri." });
     }
   });
@@ -1426,7 +1468,7 @@ export async function createApp() {
         photo: mapGalleryRow(newRow.rows[0] as Record<string, unknown>),
       });
     } catch (err) {
-      console.error("Gallery upload error:", err);
+      logServerError("Gallery upload error:", err);
       res.status(500).json({ error: "Gagal mengunggah foto ke galeri." });
     }
   });
@@ -1453,7 +1495,7 @@ export async function createApp() {
       await db.execute({ sql: "DELETE FROM gallery_photos WHERE id = ?", args: [id] });
       res.json({ message: "Foto dihapus dari galeri." });
     } catch (err) {
-      console.error("Gallery delete error:", err);
+      logServerError("Gallery delete error:", err);
       res.status(500).json({ error: "Gagal menghapus foto." });
     }
   });
@@ -1577,7 +1619,7 @@ ${storiesText}`,
         recommendedPlaces: places.filter((p) => recIds.includes(p.id)),
       });
     } catch (err) {
-      console.error("Assistant chat error:", err);
+      logServerError("Assistant chat error:", err);
       res.status(500).json({
         error: "Terjadi kendala saat menghubungi Smart Travel Assistant. Pastikan kunci API valid.",
       });
@@ -1598,7 +1640,7 @@ ${storiesText}`,
         isClaimed: row.rows.length > 0,
       });
     } catch (err) {
-      console.error("Admin bootstrap status error:", err);
+      logServerError("Admin bootstrap status error:", err);
       res.status(500).json({ error: "Gagal memeriksa status admin." });
     }
   });
@@ -1639,7 +1681,7 @@ ${storiesText}`,
 
       res.status(201).json({ token, message: "Akses admin berhasil diaktifkan." });
     } catch (err) {
-      console.error("Admin claim error:", err);
+      logServerError("Admin claim error:", err);
       res.status(500).json({ error: "Gagal mengklaim akses admin." });
     }
   });
@@ -1684,7 +1726,7 @@ ${storiesText}`,
 
       res.json({ token });
     } catch (err) {
-      console.error("Admin login error:", err);
+      logServerError("Admin login error:", err);
       res.status(500).json({ error: "Gagal masuk sebagai admin." });
     }
   });
@@ -1704,7 +1746,7 @@ ${storiesText}`,
       }
       res.json({ stores });
     } catch (err) {
-      console.error("UMKM list error:", err);
+      logServerError("UMKM list error:", err);
       res.status(500).json({ error: "Gagal memuat direktori UMKM." });
     }
   });
@@ -1724,7 +1766,7 @@ ${storiesText}`,
       }
       res.json({ store: { ...profile, products: await getProductsForStore(profile.id) } });
     } catch (err) {
-      console.error("UMKM store error:", err);
+      logServerError("UMKM store error:", err);
       res.status(500).json({ error: "Gagal memuat data toko UMKM." });
     }
   });
@@ -1739,7 +1781,7 @@ ${storiesText}`,
       }
       res.json({ store: profile, products: await getProductsForStore(profile.id) });
     } catch (err) {
-      console.error("My UMKM error:", err);
+      logServerError("My UMKM error:", err);
       res.status(500).json({ error: "Gagal memuat data toko Anda." });
     }
   });
@@ -1781,7 +1823,7 @@ ${storiesText}`,
       });
       res.status(201).json({ message: "Produk berhasil ditambahkan.", products: await getProductsForStore(profile.id) });
     } catch (err) {
-      console.error("Create product error:", err);
+      logServerError("Create product error:", err);
       res.status(500).json({ error: "Gagal menambah produk." });
     }
   });
@@ -1833,7 +1875,7 @@ ${storiesText}`,
       });
       res.json({ message: "Produk diperbarui.", products: await getProductsForStore(profile.id) });
     } catch (err) {
-      console.error("Update product error:", err);
+      logServerError("Update product error:", err);
       res.status(500).json({ error: "Gagal memperbarui produk." });
     }
   });
@@ -1853,7 +1895,7 @@ ${storiesText}`,
       });
       res.json({ message: "Produk dihapus.", products: await getProductsForStore(profile.id) });
     } catch (err) {
-      console.error("Delete product error:", err);
+      logServerError("Delete product error:", err);
       res.status(500).json({ error: "Gagal menghapus produk." });
     }
   });
@@ -1885,7 +1927,7 @@ ${storiesText}`,
         }),
       });
     } catch (err) {
-      console.error("Admin users error:", err);
+      logServerError("Admin users error:", err);
       res.status(500).json({ error: "Gagal memuat daftar pengguna." });
     }
   });
@@ -1912,7 +1954,7 @@ ${storiesText}`,
         }),
       });
     } catch (err) {
-      console.error("Admin UMKM list error:", err);
+      logServerError("Admin UMKM list error:", err);
       res.status(500).json({ error: "Gagal memuat daftar mitra UMKM." });
     }
   });
@@ -1932,7 +1974,7 @@ ${storiesText}`,
       });
       res.json({ message: `Status toko diubah menjadi ${status}.` });
     } catch (err) {
-      console.error("Admin UMKM update error:", err);
+      logServerError("Admin UMKM update error:", err);
       res.status(500).json({ error: "Gagal mengubah status toko." });
     }
   });
@@ -1977,7 +2019,7 @@ ${storiesText}`,
         reviews: reviewsRes.rows,
       });
     } catch (err) {
-      console.error("Admin overview error:", err);
+      logServerError("Admin overview error:", err);
       res.status(500).json({ error: "Gagal memuat ringkasan admin." });
     }
   });
@@ -2048,7 +2090,7 @@ ${storiesText}`,
 
       res.status(201).json({ message: "Tempat berhasil ditambahkan." });
     } catch (err) {
-      console.error("Admin create place error:", err);
+      logServerError("Admin create place error:", err);
       res.status(500).json({ error: "Gagal menambahkan data tempat." });
     }
   });
@@ -2101,7 +2143,7 @@ ${storiesText}`,
       });
       res.json({ message: "Informasi tempat diperbarui." });
     } catch (err) {
-      console.error("Admin update place error:", err);
+      logServerError("Admin update place error:", err);
       res.status(500).json({ error: "Gagal memperbarui tempat." });
     }
   });
@@ -2113,7 +2155,7 @@ ${storiesText}`,
       await db.execute({ sql: "DELETE FROM places WHERE id = ?", args: [id] });
       res.json({ message: "Data tempat dihapus." });
     } catch (err) {
-      console.error("Admin delete place error:", err);
+      logServerError("Admin delete place error:", err);
       res.status(500).json({ error: "Gagal menghapus data tempat." });
     }
   });
@@ -2151,6 +2193,16 @@ ${storiesText}`,
             ? "/src/assets/images/pangkep_umkm_dange_craft_1797221896093.jpg"
             : "/src/assets/images/rammang_rammang_hero_1797221897340.jpg";
         const img = c.photo_url ? String(c.photo_url) : defaultImg;
+        const publishedAddress = c.address
+          ? String(c.address)
+          : c.village
+            ? `${c.village}, Kec. ${c.region}, Kabupaten Pangkep`
+            : `${c.region}, Kabupaten Pangkep`;
+        const paymentNote =
+          c.payment_method === "qris" ? "Pembayaran: QRIS" : "Pembayaran: Bayar Nanti/COD";
+        const publishedContact = c.contact_info
+          ? `${String(c.contact_info)} · ${paymentNote}`
+          : paymentNote;
 
         await db.execute({
           sql: `INSERT INTO places (
@@ -2165,12 +2217,12 @@ ${storiesText}`,
             String(c.category_label),
             String(c.title),
             String(c.region),
-            String(c.address || `${c.region}, Kabupaten Pangkep`),
+            publishedAddress,
             img,
             JSON.stringify([img]),
             String(c.description).slice(0, 180),
             String(c.description),
-            c.contact_info ? String(c.contact_info) : null,
+            publishedContact,
             JSON.stringify([kind === "umkm" ? "umkm" : "alam"]),
           ],
         });
@@ -2178,7 +2230,7 @@ ${storiesText}`,
 
       res.json({ message: `Kontribusi ${status === "approved" ? "disetujui" : "ditolak"}.` });
     } catch (err) {
-      console.error("Admin moderate contribution error:", err);
+      logServerError("Admin moderate contribution error:", err);
       res.status(500).json({ error: "Gagal memproses kontribusi." });
     }
   });
@@ -2198,7 +2250,7 @@ ${storiesText}`,
       });
       res.json({ message: `Ulasan ${status === "approved" ? "ditampilkan" : "ditolak"}.` });
     } catch (err) {
-      console.error("Admin moderate review error:", err);
+      logServerError("Admin moderate review error:", err);
       res.status(500).json({ error: "Gagal memoderasi ulasan." });
     }
   });
@@ -2218,7 +2270,7 @@ ${storiesText}`,
       });
       res.status(201).json({ message: "Kategori ditambahkan." });
     } catch (err) {
-      console.error("Admin create category error:", err);
+      logServerError("Admin create category error:", err);
       res.status(500).json({ error: "Gagal menambah kategori." });
     }
   });
@@ -2257,7 +2309,7 @@ ${storiesText}`,
       });
       res.status(201).json({ message: "Event berhasil ditambahkan." });
     } catch (err) {
-      console.error("Admin create event error:", err);
+      logServerError("Admin create event error:", err);
       res.status(500).json({ error: "Gagal menambahkan event." });
     }
   });
@@ -2296,7 +2348,7 @@ ${storiesText}`,
       });
       res.json({ message: "Data event diperbarui." });
     } catch (err) {
-      console.error("Admin update event error:", err);
+      logServerError("Admin update event error:", err);
       res.status(500).json({ error: "Gagal memperbarui event." });
     }
   });
@@ -2308,7 +2360,7 @@ ${storiesText}`,
       await db.execute({ sql: "DELETE FROM events WHERE id = ?", args: [id] });
       res.json({ message: "Event dihapus." });
     } catch (err) {
-      console.error("Admin delete event error:", err);
+      logServerError("Admin delete event error:", err);
       res.status(500).json({ error: "Gagal menghapus event." });
     }
   });
@@ -2343,7 +2395,7 @@ async function startServer() {
 
 if (!process.env.VERCEL) {
   startServer().catch((err) => {
-    console.error("Failed to start server:", err);
+    logServerError("Failed to start server:", err);
     process.exit(1);
   });
 }

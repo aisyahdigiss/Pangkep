@@ -112,6 +112,9 @@ export const api = {
     businessName?: string;
     businessCategory?: string;
     region?: string;
+    village?: string;
+    paymentMethod?: "qris" | "bayar_nanti";
+    qrisImageUrl?: string;
     whatsapp?: string;
   }) =>
     apiFetch<{ token: string; user: UserProfile }>("/api/auth/register", {
@@ -285,6 +288,9 @@ export const api = {
     title: string;
     categoryLabel: string;
     region: string;
+    village?: string;
+    paymentMethod?: "qris" | "bayar_nanti";
+    qrisImageUrl?: string;
     address?: string;
     description: string;
     photoUrl?: string;

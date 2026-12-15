@@ -23,7 +23,7 @@ export default async function handler(
     const app = await getApp();
     app(req as never, res as never);
   } catch (err) {
-    console.error("Serverless handler error:", err);
+    if (process.env.NODE_ENV !== "production") console.warn(err);
     if (!res.headersSent) {
       res.statusCode = 500;
       res.setHeader("content-type", "application/json");

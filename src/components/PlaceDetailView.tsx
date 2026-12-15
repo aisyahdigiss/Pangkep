@@ -23,6 +23,7 @@ import {
   Ticket,
 } from "lucide-react";
 import { api } from "../api";
+import { imageFallbackHandler } from "../lib/imageCompress";
 import type { Place, Review, UmkmStore, UserProfile } from "../types";
 import {
   getGoogleMapsNavigateUrl,
@@ -102,6 +103,7 @@ export function PlaceDetailView({
   const [quantities, setQuantities] = useState<Record<number, number>>({});
   const [pickupMode, setPickupMode] = useState<"pickup" | "draiv">("pickup");
   const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<"qris" | "bayar_nanti">("bayar_nanti");
   const [orderNote, setOrderNote] = useState("");
   const [showPreview, setShowPreview] = useState(false);
 
@@ -257,6 +259,7 @@ export function PlaceDetailView({
       "",
       `Estimasi total: Rp${orderTotal.toLocaleString("id-ID")}`,
       `Pengambilan: ${method}`,
+      `Pembayaran: ${paymentMethod === "qris" ? "Dynamic QRIS (bayar via QRIS toko)" : "Bayar Nanti/COD"}`,
       `Catatan: ${orderNote || "-"}`,
       "",
       "Terima kasih.",
@@ -284,6 +287,10 @@ export function PlaceDetailView({
     if (!store) return;
     const message = buildOrderMessage();
     const target = store.whatsapp.replace(/[^\d]/g, "");
+    if (!/^\d{10,}$/.test(target)) {
+      onNotify("Nomor WhatsApp toko tidak valid. Hubungi penjual langsung.", "error");
+      return;
+    }
     window.open(`https://wa.me/${target}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
     onNotify("Pesan dibuka di WhatsApp. Kirim pesan untuk menyelesaikan pesanan.", "success");
   };
@@ -679,6 +686,7 @@ export function PlaceDetailView({
                             <img
                               src={product.image_url || place.image_url}
                               alt={product.name}
+                              onError={imageFallbackHandler(FALLBACK_DETAIL_IMAGE)}
                               referrerPolicy="no-referrer"
                               className="h-14 w-14 shrink-0 rounded-lg object-cover"
                             />
@@ -765,6 +773,34 @@ export function PlaceDetailView({
                         className="h-11 w-full rounded-xl border border-[#172B25]/12 bg-white px-3.5 text-sm focus:border-[#059669] focus:outline-none"
                       />
                     )}
+
+                    <div>
+                      <p className="mb-1.5 text-xs font-bold text-[#172B25]">Metode Pembayaran</p>
+                      <div className="grid grid-cols-2 gap-2">
+                        {[
+                          { id: "bayar_nanti" as const, label: "Bayar Nanti/COD" },
+                          { id: "qris" as const, label: "Dynamic QRIS" },
+                        ].map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setPaymentMethod(opt.id)}
+                            className={`min-h-[40px] rounded-xl border px-3 text-xs font-bold ${
+                              paymentMethod === opt.id
+                                ? "border-[#059669] bg-white text-[#047857]"
+                                : "border-[#172B25]/12 bg-white/70 text-[#64748B]"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="mt-1 text-[11px] text-[#64748B]">
+                        {paymentMethod === "qris"
+                          ? "Status pembayaran: menunggu QRIS toko di WhatsApp."
+                          : "Status pembayaran: bayar nanti/COD saat terima."}
+                      </p>
+                    </div>
 
                     <textarea
                       value={orderNote}

@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../api";
+import { compressImageFile, imageFallbackHandler } from "../lib/imageCompress";
 import type { GalleryPhoto, Place, UserProfile } from "../types";
 
 interface GalleryViewProps {
@@ -20,50 +21,6 @@ interface GalleryViewProps {
   user: UserProfile | null;
   onRequireAuth: () => void;
   onNotify: (msg: string, type?: "success" | "error") => void;
-}
-
-function compressImageFile(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    if (!file.type.startsWith("image/")) {
-      reject(new Error("File harus berupa gambar (JPG, PNG, WEBP, atau GIF)."));
-      return;
-    }
-    if (file.size > 15 * 1024 * 1024) {
-      reject(new Error("Ukuran file gambar maksimal 15 MB."));
-      return;
-    }
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Gagal membaca file gambar."));
-    reader.onload = () => {
-      const raw = String(reader.result || "");
-      const img = new Image();
-      img.onerror = () => reject(new Error("Format gambar tidak didukung."));
-      img.onload = () => {
-        try {
-          const maxDim = 1600;
-          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-          const w = Math.max(1, Math.round(img.width * scale));
-          const h = Math.max(1, Math.round(img.height * scale));
-          const canvas = document.createElement("canvas");
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext("2d");
-          if (!ctx) {
-            resolve(raw);
-            return;
-          }
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(0, 0, w, h);
-          ctx.drawImage(img, 0, 0, w, h);
-          resolve(canvas.toDataURL("image/jpeg", 0.82));
-        } catch {
-          resolve(raw);
-        }
-      };
-      img.src = raw;
-    };
-    reader.readAsDataURL(file);
-  });
 }
 
 interface UploadPhotoModalProps {
@@ -98,6 +55,15 @@ function UploadPhotoModal({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  // Browser Back closes this modal instead of leaving the page (panel entry).
+  useEffect(() => {
+    window.history.pushState({ pkPanel: "gallery-upload" }, "", window.location.hash || window.location.pathname);
+    const onPop = () => onClose();
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -359,6 +325,15 @@ export function GalleryView({
   const lightboxPhoto = activeIndex !== null ? filtered[activeIndex] : null;
 
   const closeLightbox = useCallback(() => setActiveIndex(null), []);
+
+  // Browser Back closes this modal instead of leaving the page (panel entry).
+  useEffect(() => {
+    window.history.pushState({ pkPanel: "gallery-lightbox" }, "", window.location.hash || window.location.pathname);
+    const onPop = () => setActiveIndex(null);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
 
   useEffect(() => {
     if (activeIndex === null) return;
@@ -637,6 +612,7 @@ export function GalleryView({
             <img
               src={lightboxPhoto.image_url}
               alt={lightboxPhoto.title}
+              onError={imageFallbackHandler("/src/assets/images/rammang_rammang_hero_1797221897340.jpg")}
               className="max-h-full max-w-full rounded-xl object-contain shadow-2xl"
             />
             <button

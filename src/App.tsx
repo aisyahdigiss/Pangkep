@@ -197,6 +197,22 @@ export default function App() {
     type: "success" | "error";
   } | null>(null);
 
+  // Subtle offline indicator — only visible while truly disconnected.
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? !navigator.onLine : false
+  );
+
+  useEffect(() => {
+    const goOffline = () => setIsOffline(true);
+    const goOnline = () => setIsOffline(false);
+    window.addEventListener("offline", goOffline);
+    window.addEventListener("online", goOnline);
+    return () => {
+      window.removeEventListener("offline", goOffline);
+      window.removeEventListener("online", goOnline);
+    };
+  }, []);
+
   const notify = useCallback((message: string, type: "success" | "error" = "success") => {
     setToast({ message, type });
   }, []);
@@ -240,6 +256,9 @@ export default function App() {
     }
 
     const onPopState = (ev: PopStateEvent) => {
+      // Panel entries (DistrictPanel/MarineInfoPanel) manage themselves;
+      // the page underneath stays put.
+      if ((ev.state as { pkPanel?: string } | null)?.pkPanel) return;
       const state = ev.state as NavHistoryEntry | null;
       if (state && VALID_PAGES.includes(state.page)) {
         historyDepthRef.current = Math.max(1, historyDepthRef.current - 1);
@@ -252,7 +271,12 @@ export default function App() {
     };
 
     window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
+    const onHashChange = () => applyNavEntry(parseHashRoute());
+    window.addEventListener("hashchange", onHashChange);
+    return () => {
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("hashchange", onHashChange);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [applyNavEntry]);
 
@@ -558,6 +582,16 @@ export default function App() {
           </nav>
         </div>
       </header>
+
+      {/* Subtle offline banner — only while truly disconnected */}
+      {isOffline && (
+        <div
+          role="status"
+          className="fixed top-20 left-1/2 z-[80] w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-full bg-[#0B1120]/92 px-4 py-2 text-center text-[11px] font-bold text-white shadow-lg backdrop-blur"
+        >
+          Sedang offline — menampilkan data terakhir yang tersimpan.
+        </div>
+      )}
 
       {/* Toast Feedback */}
       {toast && (

@@ -166,7 +166,10 @@ export interface UmkmProfile {
   business_name: string;
   category: string;
   region: string;
+  village?: string | null;
   whatsapp: string;
+  payment_method?: string;
+  qris_image_url?: string | null;
   place_id: number | null;
   status: "pending" | "approved" | "inactive";
   created_at: string;
@@ -221,6 +224,9 @@ export interface Contribution {
   title: string;
   category_label: string;
   region: string;
+  village?: string | null;
+  payment_method?: string | null;
+  qris_image_url?: string | null;
   address: string | null;
   description: string;
   photo_url: string | null;

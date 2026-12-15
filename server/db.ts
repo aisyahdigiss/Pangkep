@@ -187,9 +187,12 @@ const SCHEMA_STATEMENTS = [
     title TEXT NOT NULL,
     category_label TEXT NOT NULL,
     region TEXT NOT NULL,
+    village TEXT,
     address TEXT,
     description TEXT NOT NULL,
     photo_url TEXT,
+    payment_method TEXT,
+    qris_image_url TEXT,
     contact_info TEXT,
     status TEXT NOT NULL DEFAULT 'pending',
     admin_note TEXT,
@@ -231,7 +234,10 @@ const SCHEMA_STATEMENTS = [
     business_name TEXT NOT NULL,
     category TEXT NOT NULL,
     region TEXT NOT NULL,
+    village TEXT,
     whatsapp TEXT NOT NULL,
+    payment_method TEXT NOT NULL DEFAULT 'bayar_nanti',
+    qris_image_url TEXT,
     place_id INTEGER,
     status TEXT NOT NULL DEFAULT 'pending',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -293,6 +299,22 @@ export async function initializeDatabase(): Promise<void> {
     await db.execute("ALTER TABLE places ADD COLUMN like_count INTEGER NOT NULL DEFAULT 0");
   } catch {
     // Column already exists
+  }
+
+  // UMKM village / payment columns (idempotent migrations)
+  for (const [table, col, def] of [
+    ["umkm_profiles", "village", "TEXT"],
+    ["umkm_profiles", "payment_method", "TEXT NOT NULL DEFAULT 'bayar_nanti'"],
+    ["umkm_profiles", "qris_image_url", "TEXT"],
+    ["contributions", "village", "TEXT"],
+    ["contributions", "payment_method", "TEXT"],
+    ["contributions", "qris_image_url", "TEXT"],
+  ] as const) {
+    try {
+      await db.execute(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+    } catch {
+      // Column already exists
+    }
   }
 
   const catCount = await db.execute("SELECT COUNT(*) as cnt FROM categories");

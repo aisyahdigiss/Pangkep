@@ -1048,6 +1048,11 @@ export function AboutPangkepView({
 
                         <p className="mt-2 text-xs leading-relaxed text-[#64748B]">{d.summary}</p>
 
+                        <span className="mt-2.5 inline-flex items-center gap-1 rounded-full bg-[#EAF4EF] px-2.5 py-1 text-[11px] font-bold text-[#075B43]">
+                          <Store className="h-3.5 w-3.5" aria-hidden="true" />
+                          {districtUmkmCount(places, d.name, umkmStores)} UMKM
+                        </span>
+
                         <div className="mt-2.5 flex flex-wrap gap-1.5">
                           {d.commodities.map((c) => (
                             <span
@@ -1111,6 +1116,10 @@ export function AboutPangkepView({
               <h2 className="mt-1 max-w-xl text-lg leading-snug font-extrabold sm:text-xl">
                 Punya Produk Olahan Hasil Bumi Pangkep? Daftarkan Usahamu Gratis di ExplorePangkep!
               </h2>
+              <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold text-white ring-1 ring-white/20">
+                <Store className="h-3.5 w-3.5" aria-hidden="true" />
+                {totalUmkmCount(places, umkmStores)}+ UMKM terdaftar saat ini
+              </p>
               <p className="mt-1.5 text-xs leading-relaxed text-[#EAF4EF]/85">
                 Produk olahan bandeng, jeruk pamelo, kopra, kemiri, atau kerajinan khas daerahmu bisa tampil di katalog dan langsung terhubung ke pembeli.
               </p>

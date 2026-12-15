@@ -23,7 +23,7 @@ import {
 import { fetchVillages, type Village } from "../lib/wilayah";
 import { imageFallbackHandler } from "../lib/imageCompress";
 import { districtUmkmCount, districtUmkmListings } from "../lib/umkmCounts";
-import type { AppPage, Place } from "../types";
+import type { AppPage, Place, UmkmProfile } from "../types";
 
 export interface DistrictDetail {
   name: string;
@@ -42,6 +42,7 @@ type PanelTab = "desa" | "hasil" | "umkm";
 interface DistrictPanelProps {
   district: DistrictDetail | null;
   places: Place[];
+  umkmStores?: UmkmProfile[];
   onClose: () => void;
   onNavigate: (page: AppPage, opts?: { kind?: string; q?: string; region?: string }) => void;
   onSelectPlace: (place: Place) => void;
@@ -85,7 +86,7 @@ const TABS: Array<{ id: PanelTab; label: string }> = [
   { id: "umkm", label: "UMKM Terdaftar" },
 ];
 
-export function DistrictPanel({ district, places, onClose, onNavigate, onSelectPlace }: DistrictPanelProps) {
+export function DistrictPanel({ district, places, umkmStores = [], onClose, onNavigate, onSelectPlace }: DistrictPanelProps) {
   const [tab, setTab] = useState<PanelTab>("desa");
   const [villages, setVillages] = useState<Village[]>([]);
   const [loading, setLoading] = useState(false);
@@ -153,7 +154,7 @@ export function DistrictPanel({ district, places, onClose, onNavigate, onSelectP
     () => (district ? districtUmkmListings(places, district.shortName) : []),
     [district, places]
   );
-  const umkmTotal = district ? districtUmkmCount(places, district.shortName) : 0;
+  const umkmTotal = district ? districtUmkmCount(places, district.shortName, umkmStores) : 0;
 
   if (!district) return null;
 

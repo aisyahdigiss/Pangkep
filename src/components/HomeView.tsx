@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { AppPage, Place } from "../types";
+import { totalUmkmCount } from "../lib/umkmCounts";
 
 interface HomeViewProps {
   places: Place[];
@@ -84,6 +85,7 @@ interface QuickStat {
   icon: LucideIcon;
   tone: string;
   chip: string;
+  action?: "umkm-directory";
 }
 
 const STATS: QuickStat[] = [
@@ -96,12 +98,13 @@ const STATS: QuickStat[] = [
     chip: "pk-chip-teal",
   },
   {
-    value: "135",
-    label: "UMKM & Kuliner Terdaftar",
+    value: "__UMKM_TOTAL__",
+    label: "UMKM Terdaftar",
     badge: "Lokal",
     icon: Store,
     tone: "pk-tone-coral",
     chip: "pk-chip-coral",
+    action: "umkm-directory",
   },
   {
     value: "115",
@@ -271,6 +274,8 @@ export function HomeView({ places, onSelectPlace, onNavigate }: HomeViewProps) {
     );
   };
 
+  const umkmTotal = totalUmkmCount(places);
+
   const visibleCurated = CURATED.filter(
     (item) => filter === "all" || item.group === filter
   );
@@ -428,11 +433,10 @@ export function HomeView({ places, onSelectPlace, onNavigate }: HomeViewProps) {
       <section aria-label="Statistik ekosistem ExplorePangkep" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {STATS.map((stat) => {
           const Icon = stat.icon;
-          return (
-            <div
-              key={stat.label}
-              className="pk-glass group relative overflow-hidden rounded-3xl p-4 transition-all duration-300 hover:-translate-y-0.5 sm:p-5"
-            >
+          const displayValue = stat.value === "__UMKM_TOTAL__" ? `${umkmTotal}+` : stat.value;
+          const isUmkmStat = stat.action === "umkm-directory";
+          const inner = (
+            <>
               <div className="flex items-start justify-between gap-2">
                 <span
                   className={`flex h-11 w-11 items-center justify-center rounded-2xl ${stat.tone} transition-transform duration-300 group-hover:scale-105`}
@@ -444,15 +448,39 @@ export function HomeView({ places, onSelectPlace, onNavigate }: HomeViewProps) {
                 </span>
               </div>
               <p className="pk-heading mt-4 text-[28px] leading-none font-extrabold tracking-tight tabular-nums sm:text-[34px]">
-                {stat.value}
+                {displayValue}
               </p>
               <p className="pk-muted mt-2 text-[11px] leading-snug font-semibold sm:text-[13px]">
                 {stat.label}
               </p>
+              {isUmkmStat && (
+                <p className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-[#0D9488]">
+                  Lihat direktori per kecamatan
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </p>
+              )}
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute -right-8 -bottom-10 h-28 w-28 rounded-full bg-[#0D9488]/20 opacity-70 blur-2xl transition-opacity duration-300 group-hover:opacity-100"
               />
+            </>
+          );
+          return isUmkmStat ? (
+            <button
+              key={stat.label}
+              type="button"
+              onClick={() => onNavigate("about-pangkep")}
+              aria-label={`${displayValue} UMKM terdaftar. Buka direktori UMKM per kecamatan.`}
+              className="pk-glass group relative overflow-hidden rounded-3xl p-4 text-left transition-all duration-300 hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-[#2DD4BF] sm:p-5"
+            >
+              {inner}
+            </button>
+          ) : (
+            <div
+              key={stat.label}
+              className="pk-glass group relative overflow-hidden rounded-3xl p-4 transition-all duration-300 hover:-translate-y-0.5 sm:p-5"
+            >
+              {inner}
             </div>
           );
         })}

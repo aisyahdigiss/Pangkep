@@ -434,6 +434,21 @@
   animation: pkFadeIn 0.35s ease-out both;
 }
 
+@keyframes pkSheetUp {
+  from {
+    transform: translateY(32px);
+    opacity: 0.6;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.pk-sheet-up {
+  animation: pkSheetUp 0.32s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
 @keyframes pkBubbleIn {
   from {
     opacity: 0;

@@ -735,7 +735,9 @@ export default function App() {
 
             {page === "about" && <AboutView onNavigate={navigate} />}
 
-            {page === "about-pangkep" && <AboutPangkepView onNavigate={navigate} />}
+            {page === "about-pangkep" && (
+              <AboutPangkepView places={places} onSelectPlace={handleSelectPlace} onNavigate={navigate} />
+            )}
 
             {page === "help" && <HelpCenterView onNavigate={navigate} />}
 

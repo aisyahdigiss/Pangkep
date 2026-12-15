@@ -1,14 +1,15 @@
 import { useMemo, useState } from "react";
 import {
   ArrowRight,
+  Building2,
+  ChevronRight,
   Citrus,
   Fish,
   Landmark,
   Layers,
   MapPin,
   Mountain,
-  Search,
-  Soup,
+  Shell,
   Sparkles,
   Store,
   TreePalm,
@@ -17,7 +18,9 @@ import {
   Wheat,
   type LucideIcon,
 } from "lucide-react";
-import type { AppPage } from "../types";
+import { DistrictPanel, type DistrictDetail } from "./DistrictPanel";
+import { districtUmkmCount, totalUmkmCount } from "../lib/umkmCounts";
+import type { AppPage, Place } from "../types";
 
 export interface AboutPangkepFilter {
   kind?: string;
@@ -27,15 +30,199 @@ export interface AboutPangkepFilter {
   localGemsOnly?: boolean;
 }
 
-type RegionCategory = "daratan" | "pegunungan" | "kepulauan";
+type RegionCategory = DistrictDetail["category"];
 type FilterTab = "all" | RegionCategory;
 
-interface District {
-  name: string;
-  category: RegionCategory;
-  commodities: string[];
-  summary: string;
+interface DistrictData extends DistrictDetail {
+  /** Primary commodity icon shown on the compact card. */
+  icon: LucideIcon;
 }
+
+const DISTRICTS: DistrictData[] = [
+  {
+    name: "Kec. Pangkajene",
+    shortName: "Pangkajene",
+    code: "73.10.04",
+    category: "daratan",
+    categoryLabel: "Daratan & Pesisir",
+    summary: "Pusat perdagangan & pengolahan hasil tambak.",
+    commodities: ["Padi sawah", "Ikan bandeng", "Udang vaname", "Olahan bandeng tanpa tulang"],
+    pinClass: "left-[52%] top-[46%]",
+    pinLabel: "73.10.04",
+    icon: Fish,
+  },
+  {
+    name: "Kec. Minasatene",
+    shortName: "Minasatene",
+    code: "73.10.10",
+    category: "daratan",
+    categoryLabel: "Daratan & Pesisir",
+    summary: "Lumbung padi daratan & potensi tambang marmer.",
+    commodities: ["Padi sawah", "Palawija (jagung, kacang tanah)", "Batu marmer", "Batu kapur karst"],
+    pinClass: "left-[60%] top-[36%]",
+    pinLabel: "73.10.10",
+    icon: Wheat,
+  },
+  {
+    name: "Kec. Bungoro",
+    shortName: "Bungoro",
+    code: "73.10.06",
+    category: "daratan",
+    categoryLabel: "Daratan & Pesisir",
+    summary: "Sentra industri mineral & perikanan pesisir.",
+    commodities: ["Padi sawah", "Jeruk Pamelo", "Batu kapur & tanah liat (industri semen)", "Bandeng", "Udang"],
+    pinClass: "left-[44%] top-[34%]",
+    pinLabel: "73.10.06",
+    icon: Citrus,
+  },
+  {
+    name: "Kec. Labakkang",
+    shortName: "Labakkang",
+    code: "73.10.07",
+    category: "daratan",
+    categoryLabel: "Daratan & Pesisir",
+    summary: "Sentra utama Jeruk Pamelo & garam pesisir.",
+    commodities: ["Padi sawah", "Jeruk Pamelo", "Ikan bandeng", "Udang", "Rumput laut", "Garam rakyat"],
+    pinClass: "left-[38%] top-[44%]",
+    pinLabel: "73.10.07",
+    icon: Citrus,
+  },
+  {
+    name: "Kec. Ma'rang",
+    shortName: "Ma'rang",
+    code: "73.10.08",
+    category: "daratan",
+    categoryLabel: "Daratan & Pesisir",
+    summary: "Sentra perkebunan Jeruk Pamelo paling terkenal.",
+    commodities: ["Jeruk Pamelo (ikon utama)", "Padi sawah", "Ikan bandeng", "Udang", "Kepiting bakau", "Rumput laut"],
+    pinClass: "left-[40%] top-[26%]",
+    pinLabel: "73.10.08",
+    icon: Citrus,
+  },
+  {
+    name: "Kec. Segeri",
+    shortName: "Segeri",
+    code: "73.10.09",
+    category: "daratan",
+    categoryLabel: "Daratan & Pesisir",
+    summary: "Lumbung padi wilayah utara & lahan penggaraman luas.",
+    commodities: ["Padi sawah", "Palawija", "Ikan bandeng", "Udang", "Kepiting", "Garam rakyat"],
+    pinClass: "left-[46%] top-[16%]",
+    pinLabel: "73.10.09",
+    icon: Wheat,
+  },
+  {
+    name: "Kec. Mandalle",
+    shortName: "Mandalle",
+    code: "73.10.11",
+    category: "daratan",
+    categoryLabel: "Daratan & Pesisir",
+    summary: "Wilayah perbatasan utara dengan produktivitas padi & perikanan kuat.",
+    commodities: ["Padi sawah", "Jagung", "Kacang-kacangan", "Ikan bandeng", "Udang", "Ikan tangkap pesisir"],
+    pinClass: "left-[58%] top-[12%]",
+    pinLabel: "73.10.11",
+    icon: Wheat,
+  },
+  {
+    name: "Kec. Balocci",
+    shortName: "Balocci",
+    code: "73.10.05",
+    category: "pegunungan",
+    categoryLabel: "Pegunungan Karst",
+    summary: "Kawasan karst pegunungan & perkebunan lahan kering.",
+    commodities: ["Padi ladang/terasering", "Jagung", "Kacang tanah", "Kemiri", "Gula aren", "Batu kapur & marmer"],
+    pinClass: "left-[74%] top-[44%]",
+    pinLabel: "73.10.05",
+    icon: Mountain,
+  },
+  {
+    name: "Kec. Tondong Tallasa",
+    shortName: "Tondong Tallasa",
+    code: "73.10.12",
+    category: "pegunungan",
+    categoryLabel: "Pegunungan Karst",
+    summary: "Dataran tinggi paling sejuk di Pangkep & penghasil rempah/aren.",
+    commodities: ["Padi", "Jagung", "Kemiri", "Kopi", "Kakao", "Cengkeh", "Gula aren", "Hasil hutan"],
+    pinClass: "left-[86%] top-[56%]",
+    pinLabel: "73.10.12",
+    icon: Mountain,
+  },
+  {
+    name: "Kec. Liukang Tupabbiring",
+    shortName: "Liukang Tupabbiring",
+    code: "73.10.03",
+    category: "kepulauan",
+    categoryLabel: "Kepulauan Spermonde",
+    summary: "Gugusan pulau terdekat dari daratan & sentra olahan rajungan.",
+    commodities: ["Ikan karang hidup (kerapu, sunu)", "Kepiting rajungan", "Cumi-cumi", "Teripang", "Rumput laut"],
+    pinClass: "left-[16%] top-[38%]",
+    pinLabel: "73.10.03",
+    icon: Shell,
+  },
+  {
+    name: "Kec. Liukang Tupabbiring Utara",
+    shortName: "Liukang Tupabbiring Utara",
+    code: "73.10.13",
+    category: "kepulauan",
+    categoryLabel: "Kepulauan Spermonde",
+    summary: "Penghasil ikan tangkap segar & budidaya rumput laut.",
+    commodities: ["Ikan pelagis & karang (cakalang, tongkol, kerapu)", "Teripang", "Rumput laut", "Kelapa"],
+    pinClass: "left-[10%] top-[58%]",
+    pinLabel: "73.10.13",
+    icon: Fish,
+  },
+  {
+    name: "Kec. Liukang Tangaya",
+    shortName: "Liukang Tangaya",
+    code: "73.10.01",
+    category: "kepulauan",
+    categoryLabel: "Kepulauan Spermonde",
+    summary: "Kepulauan terjauh di barat daya dengan hasil laut melimpah.",
+    commodities: ["Ikan tangkap laut dalam (tuna, tenggiri, kerapu)", "Teripang", "Rumput laut", "Kopra/kelapa"],
+    pinClass: "left-[8%] top-[80%]",
+    pinLabel: "73.10.01",
+    icon: Fish,
+  },
+  {
+    name: "Kec. Liukang Kalmas",
+    shortName: "Liukang Kalmas",
+    code: "73.10.02",
+    category: "kepulauan",
+    categoryLabel: "Kepulauan Spermonde",
+    summary: "Gugusan Kalukuang Masalima dengan potensi ikan tangkap & kopra.",
+    commodities: ["Ikan pelagis & karang", "Cumi-cumi", "Teripang", "Rumput laut", "Kelapa/kopra"],
+    pinClass: "left-[24%] top-[66%]",
+    pinLabel: "73.10.02",
+    icon: TreePalm,
+  },
+];
+
+const CATEGORY_STYLE: Record<
+  RegionCategory,
+  { badge: string; icon: LucideIcon; accent: string; ring: string; dot: string }
+> = {
+  daratan: {
+    badge: "bg-[#EAF4EF] text-[#075B43] border-[#075B43]/15",
+    icon: Wheat,
+    accent: "text-[#059669]",
+    ring: "hover:border-[#059669]/45",
+    dot: "bg-[#059669]",
+  },
+  pegunungan: {
+    badge: "bg-amber-50 text-amber-800 border-amber-600/20",
+    icon: Mountain,
+    accent: "text-amber-700",
+    ring: "hover:border-amber-600/45",
+    dot: "bg-amber-500",
+  },
+  kepulauan: {
+    badge: "bg-sky-50 text-sky-800 border-sky-600/20",
+    icon: Waves,
+    accent: "text-sky-700",
+    ring: "hover:border-sky-600/45",
+    dot: "bg-sky-500",
+  },
+};
 
 interface FunFact {
   title: string;
@@ -46,119 +233,7 @@ interface FunFact {
   iconClass: string;
   titleClass: string;
   textClass: string;
-  spanClass: string;
 }
-
-const DISTRICTS: District[] = [
-  {
-    name: "Kec. Pangkajene",
-    category: "daratan",
-    commodities: ["Padi sawah", "Ikan bandeng", "Udang vaname", "Olahan bandeng tanpa tulang"],
-    summary: "Pusat perdagangan & pengolahan hasil tambak.",
-  },
-  {
-    name: "Kec. Minasatene",
-    category: "daratan",
-    commodities: ["Padi sawah", "Palawija (jagung, kacang tanah)", "Batu marmer", "Batu kapur karst"],
-    summary: "Lumbung padi daratan & potensi tambang marmer.",
-  },
-  {
-    name: "Kec. Bungoro",
-    category: "daratan",
-    commodities: ["Padi sawah", "Jeruk Pamelo", "Batu kapur & tanah liat (industri semen)", "Bandeng", "Udang"],
-    summary: "Sentra industri mineral & perikanan pesisir.",
-  },
-  {
-    name: "Kec. Labakkang",
-    category: "daratan",
-    commodities: ["Padi sawah", "Jeruk Pamelo", "Ikan bandeng", "Udang", "Rumput laut", "Garam rakyat"],
-    summary: "Sentra utama Jeruk Pamelo & garam pesisir.",
-  },
-  {
-    name: "Kec. Ma'rang",
-    category: "daratan",
-    commodities: ["Jeruk Pamelo (ikon utama)", "Padi sawah", "Ikan bandeng", "Udang", "Kepiting bakau", "Rumput laut"],
-    summary: "Sentra perkebunan Jeruk Pamelo paling terkenal.",
-  },
-  {
-    name: "Kec. Segeri",
-    category: "daratan",
-    commodities: ["Padi sawah", "Palawija", "Ikan bandeng", "Udang", "Kepiting", "Garam rakyat"],
-    summary: "Lumbung padi wilayah utara & lahan penggaraman luas.",
-  },
-  {
-    name: "Kec. Mandalle",
-    category: "daratan",
-    commodities: ["Padi sawah", "Jagung", "Kacang-kacangan", "Ikan bandeng", "Udang", "Ikan tangkap pesisir"],
-    summary: "Wilayah perbatasan utara dengan produktivitas padi & perikanan kuat.",
-  },
-  {
-    name: "Kec. Balocci",
-    category: "pegunungan",
-    commodities: ["Padi ladang/terasering", "Jagung", "Kacang tanah", "Kemiri", "Gula aren", "Batu kapur & marmer"],
-    summary: "Kawasan karst pegunungan & perkebunan lahan kering.",
-  },
-  {
-    name: "Kec. Tondong Tallasa",
-    category: "pegunungan",
-    commodities: ["Padi", "Jagung", "Kemiri", "Kopi", "Kakao", "Cengkeh", "Gula aren", "Hasil hutan"],
-    summary: "Dataran tinggi paling sejuk di Pangkep & penghasil rempah/aren.",
-  },
-  {
-    name: "Kec. Liukang Tupabbiring",
-    category: "kepulauan",
-    commodities: ["Ikan karang hidup (kerapu, sunu)", "Kepiting rajungan", "Cumi-cumi", "Teripang", "Rumput laut"],
-    summary: "Gugusan pulau terdekat dari daratan & sentra olahan rajungan.",
-  },
-  {
-    name: "Kec. Liukang Tupabbiring Utara",
-    category: "kepulauan",
-    commodities: ["Ikan pelagis & karang (cakalang, tongkol, kerapu)", "Teripang", "Rumput laut", "Kelapa"],
-    summary: "Penghasil ikan tangkap segar & budidaya rumput laut.",
-  },
-  {
-    name: "Kec. Liukang Tangaya",
-    category: "kepulauan",
-    commodities: ["Ikan tangkap laut dalam (tuna, tenggiri, kerapu)", "Teripang", "Rumput laut", "Kopra/kelapa"],
-    summary: "Kepulauan terjauh di barat daya dengan hasil laut melimpah.",
-  },
-  {
-    name: "Kec. Liukang Kalmas",
-    category: "kepulauan",
-    commodities: ["Ikan pelagis & karang", "Cumi-cumi", "Teripang", "Rumput laut", "Kelapa/kopra"],
-    summary: "Gugusan Kalukuang Masalima dengan potensi ikan tangkap & kopra.",
-  },
-];
-
-const CATEGORY_LABEL: Record<RegionCategory, string> = {
-  daratan: "Daratan & Pesisir",
-  pegunungan: "Pegunungan & Dataran Tinggi",
-  kepulauan: "Kepulauan",
-};
-
-const CATEGORY_STYLE: Record<
-  RegionCategory,
-  { badge: string; icon: LucideIcon; accent: string; ring: string }
-> = {
-  daratan: {
-    badge: "bg-[#EAF4EF] text-[#075B43] border-[#075B43]/15",
-    icon: Wheat,
-    accent: "text-[#059669]",
-    ring: "hover:border-[#059669]/45",
-  },
-  pegunungan: {
-    badge: "bg-amber-50 text-amber-800 border-amber-600/20",
-    icon: Mountain,
-    accent: "text-amber-700",
-    ring: "hover:border-amber-600/45",
-  },
-  kepulauan: {
-    badge: "bg-sky-50 text-sky-800 border-sky-600/20",
-    icon: Waves,
-    accent: "text-sky-700",
-    ring: "hover:border-sky-600/45",
-  },
-};
 
 const FUN_FACTS: FunFact[] = [
   {
@@ -170,7 +245,6 @@ const FUN_FACTS: FunFact[] = [
     iconClass: "bg-white/15 text-white ring-1 ring-white/20",
     titleClass: "text-white",
     textClass: "text-[#EAF4EF]/90",
-    spanClass: "sm:col-span-2 lg:col-span-3 lg:row-span-2",
   },
   {
     title: "Bumi Tiga Dimensi",
@@ -181,10 +255,9 @@ const FUN_FACTS: FunFact[] = [
     iconClass: "bg-white text-[#075B43] ring-1 ring-[#075B43]/10",
     titleClass: "text-[#075B43]",
     textClass: "text-[#047857]",
-    spanClass: "sm:col-span-2 lg:col-span-3",
   },
   {
-    title: "Jejak Manusia Purba",
+    title: "Jejak Manusia Purba Sumpang Bita",
     text: "Goa-goa karst di Pangkep seperti Leang Sumpang Bita menyimpan lukisan telapak tangan manusia purba berusia puluhan ribu tahun.",
     icon: Landmark,
     tag: "Sejarah",
@@ -192,39 +265,40 @@ const FUN_FACTS: FunFact[] = [
     iconClass: "bg-orange-50 text-[#C2410C] ring-1 ring-orange-600/15",
     titleClass: "text-[#172B25]",
     textClass: "text-[#64748B]",
-    spanClass: "lg:col-span-2",
   },
   {
-    title: "Ikon Jeruk Pamelo & Bandeng Tanpa Bau Lumpur",
-    text: "Pangkep terkenal secara nasional sebagai sentra Jeruk Pamelo (jeruk besar manis) dan ikan bandeng tambak yang rasanya gurih tanpa bau tanah/lumpur.",
-    icon: Citrus,
+    title: "Bandeng Tanpa Bau Lumpur",
+    text: "Ikan bandeng tambak Pangkep terkenal gurih dan bersih — tanpa bau tanah/lumpur. Dipadukan Jeruk Pamelo yang manis, menjadi ikon bumi Pangkep secara nasional.",
+    icon: Fish,
     tag: "Hasil Bumi",
     cardClass: "border-[#172B25]/8 bg-white",
     iconClass: "bg-[#EAF4EF] text-[#047857] ring-1 ring-[#075B43]/10",
     titleClass: "text-[#172B25]",
     textClass: "text-[#64748B]",
-    spanClass: "lg:col-span-2",
   },
   {
-    title: "Kuliner Legendaris Dangkot & Sop Saudara",
-    text: "Pangkep adalah tanah kelahiran Sop Saudara yang mendunia serta olahan bebek/ayam palekko dan dangkot yang kaya rempah.",
-    icon: Soup,
+    title: "Kuliner Legendaris Sop Saudara",
+    text: "Pangkep adalah tanah kelahiran Sop Saudara yang mendunia, serta olahan bebek/ayam palekko dan dangkot yang kaya rempah.",
+    icon: UtensilsCrossed,
     tag: "Kuliner",
     cardClass: "border-[#172B25]/8 bg-white",
     iconClass: "bg-amber-50 text-amber-700 ring-1 ring-amber-600/15",
     titleClass: "text-[#172B25]",
     textClass: "text-[#64748B]",
-    spanClass: "sm:col-span-2 lg:col-span-2",
   },
 ];
 
-export function AboutPangkepView({
-  onNavigate,
-}: {
+interface AboutPangkepViewProps {
+  places: Place[];
+  onSelectPlace: (place: Place) => void;
   onNavigate: (page: AppPage, opts?: AboutPangkepFilter) => void;
-}) {
+}
+
+export function AboutPangkepView({ places, onSelectPlace, onNavigate }: AboutPangkepViewProps) {
   const [tab, setTab] = useState<FilterTab>("all");
-  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<DistrictDetail | null>(null);
+
+  const totalUmkm = totalUmkmCount(places);
 
   const counts = useMemo(() => {
     const base: Record<FilterTab, number> = {
@@ -239,69 +313,75 @@ export function AboutPangkepView({
 
   const tabs: Array<{ id: FilterTab; label: string }> = [
     { id: "all", label: `Semua (${counts.all})` },
-    { id: "daratan", label: `Daratan & Pesisir (${counts.daratan})` },
+    { id: "daratan", label: `Daratan (${counts.daratan})` },
     { id: "pegunungan", label: `Pegunungan (${counts.pegunungan})` },
     { id: "kepulauan", label: `Kepulauan (${counts.kepulauan})` },
   ];
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return DISTRICTS.filter((d) => {
-      if (tab !== "all" && d.category !== tab) return false;
-      if (!q) return true;
-      const hay = `${d.name} ${d.summary} ${d.commodities.join(" ")} ${CATEGORY_LABEL[d.category]}`.toLowerCase();
-      return hay.includes(q);
-    });
-  }, [tab, query]);
+  const filtered = useMemo(
+    () => DISTRICTS.filter((d) => tab === "all" || d.category === tab),
+    [tab]
+  );
+
+  const zones = useMemo(
+    () =>
+      (
+        [
+          { id: "kepulauan" as const, label: "Kepulauan", desc: "115+ pulau Spermonde", icon: Waves },
+          { id: "daratan" as const, label: "Daratan & Pesisir", desc: "Sawah, tambak & kota", icon: Wheat },
+          { id: "pegunungan" as const, label: "Pegunungan Karst", desc: "Menara kapur & dataran tinggi", icon: Mountain },
+        ] as const
+      ).map((z) => ({ ...z, count: counts[z.id] })),
+    [counts]
+  );
+
+  const openDistrict = (d: DistrictData) => {
+    const { icon: _icon, ...detail } = d;
+    setSelected(detail);
+  };
 
   return (
-    <div className="space-y-8 pb-12">
-      {/* 1. Header & Profil Singkat */}
-      <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="relative overflow-hidden rounded-[28px] border border-transparent bg-gradient-to-br from-[#075B43] via-[#047857] to-[#059669] p-6 text-white shadow-[0_28px_60px_-36px_rgba(7,91,67,0.85)] sm:p-8 lg:col-span-8">
-          <div className="pointer-events-none absolute -top-16 -right-10 h-56 w-56 rounded-full bg-white/10 blur-2xl" />
-          <div className="pointer-events-none absolute -bottom-20 -left-10 h-48 w-48 rounded-full bg-[#FDBA74]/20 blur-2xl" />
-          <span className="relative inline-flex items-center gap-1.5 rounded-full bg-white/12 px-3 py-1 text-[11px] font-bold tracking-wide text-[#EAF4EF] ring-1 ring-white/20">
-            <Sparkles className="h-3.5 w-3.5" />
-            Profil Kabupaten
+    <div className="space-y-6 pb-12 sm:space-y-8">
+      {/* 1. Hero eksklusif About Pangkep */}
+      <section
+        aria-label="About Pangkep"
+        className="relative h-[300px] overflow-hidden rounded-[28px] shadow-[0_28px_60px_-36px_rgba(7,91,67,0.85)] sm:h-[320px]"
+      >
+        <img
+          src="/src/assets/images/about_hero_pangkep.jpg"
+          alt="Panorama udara Pangkep: sawah hijau, pegunungan karst, dan laut kepulauan saat golden hour"
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#050B16]/85 via-[#050B16]/30 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#050B16]/55 via-transparent to-transparent" />
+        <div className="relative flex h-full flex-col justify-end p-5 sm:p-8">
+          <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-white/12 px-3 py-1.5 text-[10px] font-bold tracking-wide text-white ring-1 ring-white/25 backdrop-blur-md sm:text-[11px]">
+            <Building2 className="h-3.5 w-3.5" />
+            Live API wilayah.id • Kode 73.10
           </span>
-          <h1 className="relative mt-4 text-2xl leading-tight font-extrabold tracking-tight sm:text-3xl lg:text-[34px]">
-            About Pangkep — Bumi Tiga Dimensi Sulawesi Selatan
+          <h1 className="mt-3 max-w-xl text-[26px] leading-tight font-extrabold tracking-tight text-white drop-shadow-lg sm:text-3xl lg:text-[34px]">
+            About Pangkep — Bumi Tiga Dimensi
           </h1>
-          <p className="relative mt-3 max-w-2xl text-sm leading-relaxed text-[#EAF4EF]/90 sm:text-[15px]">
-            Kabupaten Pangkajene dan Kepulauan (Pangkep) adalah permata Sulawesi Selatan yang memiliki lanskap geografis unik tiga dimensi: pegunungan karst prasejarah di timur, hamparan sawah dan tambak subur di tengah, serta gugusan lebih dari 100 pulau tropis eksotis di barat.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-2 gap-4 lg:col-span-4">
-          {[
-            { icon: MapPin, value: "13", label: "Kecamatan", note: "7 daratan, 2 pegunungan, 4 kepulauan" },
-            { icon: TreePalm, value: "115+", label: "Pulau Tropis", note: "Membentang di selat hingga perairan Bali" },
-            { icon: Mountain, value: "#2", label: "Karst Dunia", note: "Setelah Tiongkok Selatan" },
-            { icon: Fish, value: "2", label: "Ikon Bumi", note: "Jeruk Pamelo & bandeng tanpa lumpur" },
-          ].map((stat) => {
-            const Icon = stat.icon;
-            return (
-              <div
-                key={stat.label}
-                className="flex flex-col justify-between rounded-3xl border border-[#172B25]/8 bg-white p-4 transition-shadow hover:shadow-[0_18px_36px_-26px_rgba(7,91,67,0.6)]"
+          <div className="mt-4 flex flex-wrap gap-2">
+            {[
+              "13 Kecamatan",
+              "103 Desa/Kelurahan",
+              `${totalUmkm}+ UMKM Terdaftar`,
+            ].map((pill) => (
+              <span
+                key={pill}
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/15 px-3 py-1.5 text-[11px] font-bold text-white backdrop-blur-md tabular-nums"
               >
-                <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-[#EAF4EF] text-[#075B43]">
-                  <Icon className="h-4.5 w-4.5" />
-                </span>
-                <div className="mt-3">
-                  <p className="text-2xl leading-none font-extrabold text-[#075B43]">{stat.value}</p>
-                  <p className="mt-1 text-xs font-bold text-[#172B25]">{stat.label}</p>
-                  <p className="mt-0.5 text-[11px] leading-snug text-[#64748B]">{stat.note}</p>
-                </div>
-              </div>
-            );
-          })}
+                <Sparkles className="h-3 w-3 shrink-0" />
+                {pill}
+              </span>
+            ))}
+          </div>
         </div>
       </section>
 
-      {/* 2. Fun Facts Bento */}
-      <section className="space-y-4">
+      {/* Blok A — Fun Facts carousel */}
+      <section aria-label="Fun facts Pangkep" className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <span className="text-xs font-bold tracking-wide text-[#059669]">Fun Facts Pangkep</span>
@@ -309,16 +389,16 @@ export function AboutPangkepView({
               Tahukah Kamu?
             </h2>
           </div>
-          <p className="text-xs font-medium text-[#64748B]">5 fakta menarik tentang Bumi Tiga Dimensi</p>
+          <p className="text-xs font-medium text-[#64748B]">Geser untuk melihat 5 fakta menarik Bumi Tiga Dimensi</p>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6">
+        <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-1">
           {FUN_FACTS.map((fact, index) => {
             const Icon = fact.icon;
             return (
               <article
                 key={fact.title}
-                className={`group relative flex flex-col justify-between rounded-[26px] border p-5 transition-transform duration-300 hover:-translate-y-0.5 sm:p-6 ${fact.cardClass} ${fact.spanClass}`}
+                className={`flex w-[86%] shrink-0 snap-start flex-col justify-between rounded-[26px] border p-5 sm:w-[420px] sm:p-6 ${fact.cardClass}`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${fact.iconClass}`}>
@@ -335,9 +415,7 @@ export function AboutPangkepView({
                   </span>
                 </div>
                 <div className="mt-4">
-                  <h3 className={`text-base leading-snug font-extrabold sm:text-lg ${fact.titleClass}`}>
-                    {fact.title}
-                  </h3>
+                  <h3 className={`text-base leading-snug font-extrabold sm:text-lg ${fact.titleClass}`}>{fact.title}</h3>
                   <p className={`mt-2 text-[13px] leading-relaxed ${fact.textClass}`}>{fact.text}</p>
                 </div>
               </article>
@@ -346,141 +424,153 @@ export function AboutPangkepView({
         </div>
       </section>
 
-      {/* 3. Direktori Interaktif 13 Kecamatan */}
-      <section className="space-y-4">
+      {/* Blok B — Direktori 13 Kecamatan */}
+      <section aria-label="Direktori 13 kecamatan Pangkep" className="space-y-4">
         <div>
           <span className="text-xs font-bold tracking-wide text-[#059669]">Direktori Interaktif</span>
           <h2 className="mt-1 text-xl font-extrabold tracking-tight text-[#172B25] sm:text-2xl">
-            Hasil Bumi &amp; Potensi 13 Kecamatan Pangkep
+            Eksplorasi Wilayah &amp; Hasil Bumi 13 Kecamatan
           </h2>
-          <p className="mt-1 text-sm text-[#64748B]">
-            Cari kecamatan atau komoditas unggulan, misalnya &ldquo;Padi&rdquo;, &ldquo;Jeruk Pamelo&rdquo;, atau &ldquo;Bandeng&rdquo;.
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#64748B]">
+            Klik zona atau pin pada peta untuk membuka detail kecamatan: daftar desa/kelurahan dari wilayah.id, hasil
+            bumi, dan UMKM terdaftar.
           </p>
         </div>
 
-        <div className="space-y-3 rounded-3xl border border-[#172B25]/8 bg-white p-4 sm:p-5">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cari kecamatan atau komoditas..."
-              aria-label="Cari kecamatan atau komoditas hasil bumi Pangkep"
-              className="h-11 w-full rounded-2xl border border-[#172B25]/10 bg-[#FAFAFC] pr-10 pl-11 text-sm text-[#172B25] outline-none transition-colors placeholder:text-[#94A3B8] focus:border-[#059669]/50 focus:bg-white focus:ring-4 focus:ring-[#059669]/12"
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery("")}
-                aria-label="Hapus pencarian"
-                className="absolute top-1/2 right-3 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-xs font-bold text-[#64748B] hover:bg-[#EAF4EF] hover:text-[#075B43]"
-              >
-                ✕
-              </button>
-            )}
-          </div>
+        {/* Peta visual 3 zona */}
+        <div className="relative overflow-hidden rounded-[28px] border border-[#172B25]/8 bg-gradient-to-br from-sky-100 via-emerald-50 to-amber-50 p-4 sm:p-6">
+          <div className="pointer-events-none absolute top-[8%] left-0 h-[84%] w-[30%] rounded-r-[40%] bg-sky-400/25 blur-md" aria-hidden="true" />
+          <div className="pointer-events-none absolute top-[18%] left-[28%] h-[64%] w-[38%] rounded-[40%] bg-emerald-400/25 blur-md" aria-hidden="true" />
+          <div className="pointer-events-none absolute top-[22%] right-0 h-[60%] w-[32%] rounded-l-[40%] bg-amber-300/30 blur-md" aria-hidden="true" />
 
-          <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-            {tabs.map((t) => {
-              const active = tab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setTab(t.id)}
-                  className={`min-h-[40px] shrink-0 rounded-full border px-4 text-xs font-bold whitespace-nowrap transition-colors ${
-                    active
-                      ? "border-[#059669] bg-[#059669] text-white shadow-[0_10px_22px_-14px_rgba(5,150,105,0.9)]"
-                      : "border-[#172B25]/10 bg-white text-[#475569] hover:border-[#059669]/40 hover:bg-[#EAF4EF] hover:text-[#075B43]"
-                  }`}
-                >
-                  {t.label}
-                </button>
-              );
-            })}
+          <div className="relative">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="inline-flex items-center gap-1.5 text-xs font-extrabold tracking-wide text-[#172B25] uppercase">
+                <MapPin className="h-4 w-4 text-[#059669]" />
+                Peta 3 Zona Pangkep
+              </p>
+              <span className="rounded-full bg-white/80 px-2.5 py-1 text-[10px] font-bold text-[#475569] ring-1 ring-[#172B25]/10 backdrop-blur">
+                Kabupaten 73.10
+              </span>
+            </div>
+
+            {/* Pin peta */}
+            <div className="relative mt-4 h-44 sm:h-52" role="group" aria-label="Pin kecamatan pada peta 3 zona">
+              {DISTRICTS.map((d) => {
+                const style = CATEGORY_STYLE[d.category];
+                const activeTab = tab === "all" || tab === d.category;
+                return (
+                  <button
+                    key={d.code}
+                    type="button"
+                    onClick={() => openDistrict(d)}
+                    aria-label={`Buka detail ${d.name}`}
+                    title={`${d.name} (${d.code})`}
+                    className={`absolute ${d.pinClass} flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white shadow-md ring-2 ring-white transition-all hover:scale-110 active:scale-95 ${activeTab ? "opacity-100" : "opacity-35"}`}
+                  >
+                    <span className={`h-2.5 w-2.5 rounded-full ${style.dot}`} />
+                  </button>
+                );
+              })}
+              <span className="absolute bottom-1 left-2 text-[10px] font-bold tracking-wide text-sky-800/70 uppercase">
+                Laut Spermonde
+              </span>
+              <span className="absolute right-2 bottom-1 text-[10px] font-bold tracking-wide text-amber-800/70 uppercase">
+                Karst Timur
+              </span>
+            </div>
+
+            {/* Zona yang bisa diklik */}
+            <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
+              {zones.map((z) => {
+                const Icon = z.icon;
+                const active = tab === z.id;
+                return (
+                  <button
+                    key={z.id}
+                    type="button"
+                    onClick={() => setTab(active ? "all" : z.id)}
+                    aria-pressed={active}
+                    className={`flex flex-col items-center gap-1 rounded-2xl px-2 py-3 text-center backdrop-blur transition-all ${
+                      active
+                        ? "bg-[#075B43] text-white shadow-lg"
+                        : "bg-white/80 text-[#172B25] ring-1 ring-[#172B25]/10 hover:bg-white"
+                    }`}
+                  >
+                    <Icon className={`h-5 w-5 ${active ? "text-white" : CATEGORY_STYLE[z.id].accent}`} />
+                    <span className="text-[11px] leading-tight font-extrabold sm:text-xs">{z.label}</span>
+                    <span className={`text-[10px] leading-tight ${active ? "text-white/80" : "text-[#64748B]"}`}>
+                      {z.count} kecamatan
+                    </span>
+                    <span className={`hidden text-[10px] sm:inline ${active ? "text-white/70" : "text-[#94A3B8]"}`}>{z.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
-        {filtered.length === 0 ? (
-          <div className="rounded-3xl border border-dashed border-[#172B25]/15 bg-white p-10 text-center">
-            <Search className="mx-auto h-8 w-8 text-[#059669]" />
-            <p className="mt-3 text-sm font-bold text-[#172B25]">
-              Tidak ada kecamatan atau komoditas yang cocok
-            </p>
-            <p className="mt-1 text-xs text-[#64748B]">
-              Coba kata kunci lain, misalnya &ldquo;Padi&rdquo;, &ldquo;Jeruk Pamelo&rdquo;, atau &ldquo;Bandeng&rdquo;.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setQuery("");
-                setTab("all");
-              }}
-              className="mt-4 min-h-[40px] rounded-xl bg-[#075B43] px-4 text-xs font-bold text-white"
-            >
-              Reset Filter
-            </button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {filtered.map((d) => {
-              const style = CATEGORY_STYLE[d.category];
-              const Icon = style.icon;
-              return (
-                <article
-                  key={d.name}
-                  className={`flex flex-col rounded-[24px] border border-[#172B25]/8 bg-white p-5 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_22px_44px_-30px_rgba(7,91,67,0.55)] ${style.ring}`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-3">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#EAF4EF] text-[#075B43]">
-                        <Icon className={`h-4.5 w-4.5 ${style.accent}`} />
-                      </span>
-                      <h3 className="text-[15px] leading-tight font-extrabold text-[#172B25]">
-                        {d.name}
-                      </h3>
-                    </div>
-                  </div>
+        {/* Filter tab */}
+        <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="group" aria-label="Filter wilayah kecamatan">
+          {tabs.map((t) => {
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setTab(t.id)}
+                className={`min-h-[40px] shrink-0 rounded-full border px-4 text-xs font-bold whitespace-nowrap transition-colors ${
+                  active
+                    ? "border-[#059669] bg-[#059669] text-white shadow-[0_10px_22px_-14px_rgba(5,150,105,0.9)]"
+                    : "border-[#172B25]/10 bg-white text-[#475569] hover:border-[#059669]/40 hover:bg-[#EAF4EF] hover:text-[#075B43]"
+                }`}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
 
-                  <span
-                    className={`mt-3 inline-flex w-fit items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold ${style.badge}`}
-                  >
-                    {CATEGORY_LABEL[d.category]}
+        {/* Kartu kecamatan ringkas */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 sm:gap-4">
+          {filtered.map((d) => {
+            const style = CATEGORY_STYLE[d.category];
+            const Icon = d.icon;
+            const umkmBadge = districtUmkmCount(places, d.shortName);
+            return (
+              <button
+                key={d.code}
+                type="button"
+                onClick={() => openDistrict(d)}
+                aria-label={`Buka detail ${d.name}, ${umkmBadge} UMKM terdaftar`}
+                className={`group flex items-center gap-3 rounded-3xl border border-[#172B25]/8 bg-white p-4 text-left transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_22px_44px_-30px_rgba(7,91,67,0.55)] ${style.ring}`}
+              >
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#EAF4EF]">
+                  <Icon className={`h-5 w-5 ${style.accent}`} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px] font-extrabold text-[#172B25]">{d.name}</span>
+                  <span className="mt-0.5 block truncate text-[11px] text-[#64748B]">
+                    {d.categoryLabel} · Kode {d.code}
                   </span>
+                  <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-[#EAF4EF] px-2 py-0.5 text-[10px] font-bold text-[#075B43] tabular-nums">
+                    <Store className="h-3 w-3" />
+                    {umkmBadge} UMKM terdaftar
+                  </span>
+                </span>
+                <ChevronRight className="h-5 w-5 shrink-0 text-[#94A3B8] transition-transform group-hover:translate-x-0.5" />
+              </button>
+            );
+          })}
+        </div>
 
-                  <p className="mt-2.5 text-xs leading-relaxed text-[#64748B]">{d.summary}</p>
-
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {d.commodities.map((c) => (
-                      <span
-                        key={c}
-                        className="rounded-lg bg-[#FAFAFC] px-2 py-1 text-[11px] leading-snug font-medium text-[#334155] ring-1 ring-[#172B25]/6"
-                      >
-                        {c}
-                      </span>
-                    ))}
-                  </div>
-
-                  <div className="mt-4 flex-1" />
-                  <button
-                    type="button"
-                    onClick={() => onNavigate("explore", { kind: "umkm", q: d.name })}
-                    className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#075B43]/15 bg-[#EAF4EF] px-3.5 text-xs font-bold text-[#075B43] transition-colors hover:bg-[#075B43] hover:text-white"
-                  >
-                    <Store className="h-3.5 w-3.5" />
-                    Lihat UMKM Terkait
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
-                </article>
-              );
-            })}
-          </div>
+        {filtered.length === 0 && (
+          <p className="py-6 text-center text-sm text-[#64748B]">Tidak ada kecamatan pada filter ini.</p>
         )}
       </section>
 
-      {/* 4. Banner CTA UMKM */}
+      {/* Blok C — CTA UMKM */}
       <section className="relative overflow-hidden rounded-[28px] border border-transparent bg-gradient-to-r from-[#075B43] via-[#047857] to-[#059669] p-6 text-white shadow-[0_28px_60px_-36px_rgba(7,91,67,0.85)] sm:p-8">
         <div className="pointer-events-none absolute -top-14 right-6 h-44 w-44 rounded-full bg-[#FDBA74]/20 blur-2xl" />
         <div className="relative flex flex-col items-start gap-5 sm:flex-row sm:items-center sm:justify-between">
@@ -489,14 +579,13 @@ export function AboutPangkepView({
               <UtensilsCrossed className="h-5 w-5" />
             </span>
             <div>
-              <p className="text-[11px] font-bold tracking-wide text-[#EAF4EF]/80 uppercase">
-                Peluang UMKM Lokal
-              </p>
+              <p className="text-[11px] font-bold tracking-wide text-[#EAF4EF]/80 uppercase">Peluang UMKM Lokal</p>
               <h2 className="mt-1 max-w-xl text-lg leading-snug font-extrabold sm:text-xl">
                 Punya Produk Olahan Hasil Bumi Pangkep? Daftarkan Usahamu Gratis di ExplorePangkep!
               </h2>
               <p className="mt-1.5 text-xs leading-relaxed text-[#EAF4EF]/85">
-                Produk olahan bandeng, jeruk pamelo, kopra, kemiri, atau kerajinan khas daerahmu bisa tampil di katalog dan langsung terhubung ke pembeli.
+                Produk bandeng, jeruk pamelo, kopi pegunungan, kopra kepulauan, atau kerajinan khas daerahmu bisa
+                langsung tampil di katalog dan terhubung ke pembeli.
               </p>
             </div>
           </div>
@@ -511,6 +600,17 @@ export function AboutPangkepView({
           </button>
         </div>
       </section>
+
+      <DistrictPanel
+        district={selected}
+        places={places}
+        onClose={() => setSelected(null)}
+        onNavigate={onNavigate}
+        onSelectPlace={(place) => {
+          setSelected(null);
+          onSelectPlace(place);
+        }}
+      />
     </div>
   );
 }

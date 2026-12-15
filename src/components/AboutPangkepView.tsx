@@ -348,7 +348,7 @@ const FUN_FACTS: FunFact[] = [
     iconClass: "bg-orange-50 text-[#C2410C] ring-1 ring-orange-600/15",
     titleClass: "text-[#172B25]",
     textClass: "text-[#64748B]",
-    spanClass: "lg:col-span-2",
+    spanClass: "sm:col-span-2 lg:col-span-3",
   },
   {
     title: "Ikon Jeruk Pamelo & Bandeng Tanpa Bau Lumpur",
@@ -359,7 +359,7 @@ const FUN_FACTS: FunFact[] = [
     iconClass: "bg-[#EAF4EF] text-[#047857] ring-1 ring-[#075B43]/10",
     titleClass: "text-[#172B25]",
     textClass: "text-[#64748B]",
-    spanClass: "lg:col-span-2",
+    spanClass: "sm:col-span-2 lg:col-span-3",
   },
   {
     title: "Kuliner Legendaris Dangkot & Sop Saudara",
@@ -370,7 +370,7 @@ const FUN_FACTS: FunFact[] = [
     iconClass: "bg-amber-50 text-amber-700 ring-1 ring-amber-600/15",
     titleClass: "text-[#172B25]",
     textClass: "text-[#64748B]",
-    spanClass: "sm:col-span-2 lg:col-span-2",
+    spanClass: "sm:col-span-2 lg:col-span-3",
   },
 ];
 

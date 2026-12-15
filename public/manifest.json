@@ -1,7 +1,8 @@
 {
   "name": "ExplorePangkep",
   "short_name": "ExplorePangkep",
-  "description": "Platform pariwisata dan pemberdayaan UMKM Kabupaten Pangkajene dan Kepulauan (Pangkep), Sulawesi Selatan.",
+  "description": "ExplorePangkep — Discover Pangkep, Plan Your Journey. Platform pariwisata, cuaca laut, jadwal kapal kepulauan, dan UMKM Kabupaten Pangkajene dan Kepulauan.",
+  "lang": "id",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

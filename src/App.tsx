@@ -20,6 +20,7 @@ import {
   Sun,
   Twitter,
   User,
+  WifiOff,
   XCircle,
   Youtube,
 } from "lucide-react";
@@ -35,6 +36,7 @@ import { ExploreView } from "./components/ExploreView";
 import { GalleryView } from "./components/GalleryView";
 import { HomeView, NAV_LINKS } from "./components/HomeView";
 import { ItineraryPlannerView } from "./components/ItineraryPlannerView";
+import { MaritimeView } from "./components/MaritimeView";
 import { PlaceDetailView } from "./components/PlaceDetailView";
 import { ProfileAndAuthView } from "./components/ProfileAndAuthView";
 import {
@@ -52,6 +54,7 @@ import type {
   Story,
   UserProfile,
 } from "./types";
+import { OFFLINE_BANNER_TEXT } from "./utils/offlineCache";
 
 interface ExploreFilterState {
   kind?: string;
@@ -83,6 +86,7 @@ const VALID_PAGES: AppPage[] = [
   "favorites",
   "about",
   "about-pangkep",
+  "maritime",
   "help",
   "admin",
 ];
@@ -197,19 +201,42 @@ export default function App() {
     type: "success" | "error";
   } | null>(null);
 
-  // Subtle offline indicator — only visible while truly disconnected.
-  const [isOffline, setIsOffline] = useState<boolean>(() =>
-    typeof navigator !== "undefined" ? !navigator.onLine : false
+  // Status koneksi nyata: cek /api/health (tidak di-cache Service Worker) agar
+  // banner Mode Offline akurat, bukan hanya bergantung pada navigator.onLine.
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === "undefined" ? true : navigator.onLine
   );
 
   useEffect(() => {
-    const goOffline = () => setIsOffline(true);
-    const goOnline = () => setIsOffline(false);
-    window.addEventListener("offline", goOffline);
-    window.addEventListener("online", goOnline);
+    let cancelled = false;
+    const checkConnectivity = async () => {
+      try {
+        const res = await fetch("/api/health", { cache: "no-store" });
+        if (!cancelled) setIsOnline(res.ok);
+      } catch {
+        if (!cancelled) setIsOnline(false);
+      }
+    };
+    const handleOnline = () => {
+      void checkConnectivity();
+    };
+    const handleOffline = () => setIsOnline(false);
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") void checkConnectivity();
+    };
+    void checkConnectivity();
+    const timer = window.setInterval(() => {
+      void checkConnectivity();
+    }, 30000);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    document.addEventListener("visibilitychange", handleVisibility);
     return () => {
-      window.removeEventListener("offline", goOffline);
-      window.removeEventListener("online", goOnline);
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, []);
 
@@ -583,16 +610,6 @@ export default function App() {
         </div>
       </header>
 
-      {/* Subtle offline banner — only while truly disconnected */}
-      {isOffline && (
-        <div
-          role="status"
-          className="fixed top-20 left-1/2 z-[80] w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-full bg-[#0B1120]/92 px-4 py-2 text-center text-[11px] font-bold text-white shadow-lg backdrop-blur"
-        >
-          Sedang offline — menampilkan data terakhir yang tersimpan.
-        </div>
-      )}
-
       {/* Toast Feedback */}
       {toast && (
         <div
@@ -614,8 +631,17 @@ export default function App() {
 
       {/* Main Content Container */}
       <main className="relative mx-auto max-w-7xl px-4 pt-5 sm:px-6 lg:px-8 lg:pt-6">
+        {!isOnline && (
+          <div
+            role="status"
+            className="mb-4 flex items-center justify-center gap-2 rounded-2xl border border-amber-500/25 bg-amber-50 px-4 py-2.5 text-center text-[11px] font-bold text-amber-900 sm:text-xs"
+          >
+            <WifiOff className="h-4 w-4 shrink-0" />
+            <span>{OFFLINE_BANNER_TEXT}</span>
+          </div>
+        )}
         <div className={isHome ? "" : "pk-paper rounded-[28px] p-4 sm:p-6 lg:p-8"}>
-        {["culture", "gallery", "favorites", "contribute", "about", "about-pangkep", "help", "admin"].includes(page) && (
+        {["culture", "gallery", "favorites", "contribute", "about", "about-pangkep", "maritime", "help", "admin"].includes(page) && (
           <div className="mb-4">
             <button
               type="button"
@@ -769,9 +795,9 @@ export default function App() {
 
             {page === "about" && <AboutView onNavigate={navigate} />}
 
-            {page === "about-pangkep" && (
-              <AboutPangkepView places={places} onSelectPlace={handleSelectPlace} onNavigate={navigate} />
-            )}
+            {page === "about-pangkep" && <AboutPangkepView onNavigate={navigate} />}
+
+            {page === "maritime" && <MaritimeView />}
 
             {page === "help" && <HelpCenterView onNavigate={navigate} />}
 
@@ -841,6 +867,9 @@ export default function App() {
             </button>
             <button type="button" onClick={() => navigate("about-pangkep")} className="hover:text-[var(--pk-teal-ink)]">
               About Pangkep
+            </button>
+            <button type="button" onClick={() => navigate("maritime")} className="hover:text-[var(--pk-teal-ink)]">
+              Cuaca Laut &amp; Jadwal Kapal
             </button>
             <button type="button" onClick={() => navigate("about")} className="hover:text-[var(--pk-teal-ink)]">
               Tentang Aplikasi

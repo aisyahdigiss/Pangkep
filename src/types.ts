@@ -14,6 +14,7 @@ export type AppPage =
   | "assistant"
   | "about"
   | "about-pangkep"
+  | "maritime"
   | "help"
   | "admin"
   | "auth";
@@ -214,6 +215,48 @@ export interface GalleryPhoto {
   image_url: string;
   status: string;
   created_at: string;
+}
+
+export type ShipScheduleCategory = "pemkab" | "wisata" | "perintis";
+
+export type ShipScheduleStatus =
+  | "operasional"
+  | "sesuai_jadwal"
+  | "gangguan"
+  | "tidak_beroperasi"
+  | "info";
+
+export interface ShipSchedule {
+  id: number;
+  slug: string;
+  category: ShipScheduleCategory | string;
+  route_name: string;
+  vessel: string;
+  origin: string;
+  destination: string;
+  departure_time: string;
+  return_time: string;
+  duration: string;
+  operating_days: string;
+  status: ShipScheduleStatus | string;
+  status_note: string;
+  sort_order: number;
+  updated_at: string;
+}
+
+export interface ShipScheduleInput {
+  category?: ShipScheduleCategory | string;
+  routeName?: string;
+  vessel?: string;
+  origin?: string;
+  destination?: string;
+  departureTime?: string;
+  returnTime?: string;
+  duration?: string;
+  operatingDays?: string;
+  status?: ShipScheduleStatus | string;
+  statusNote?: string;
+  sortOrder?: number;
 }
 
 export interface Contribution {

@@ -2,10 +2,13 @@ import { useEffect, useState } from "react";
 import {
   Calendar,
   Check,
+  Clock,
   Edit3,
   Eye,
+  LoaderCircle,
   Lock,
   Plus,
+  Ship,
   Shield,
   Star,
   Trash2,
@@ -13,14 +16,36 @@ import {
   X,
 } from "lucide-react";
 import { api, getAdminToken, setAdminToken } from "../api";
-import type { Category, Contribution, Place, RegionalEvent, Review } from "../types";
 import { compressImageFile, imageFallbackHandler } from "../lib/imageCompress";
+import type {
+  Category,
+  Contribution,
+  Place,
+  RegionalEvent,
+  Review,
+  ShipSchedule,
+  ShipScheduleInput,
+} from "../types";
 
 interface AdminDashboardViewProps {
   categories: Category[];
   onRefreshPublicData: () => Promise<void>;
   onNotify: (msg: string, type?: "success" | "error") => void;
 }
+
+const SHIP_CATEGORY_LABELS: Record<string, string> = {
+  pemkab: "Kapal Transportasi Antar Pulau Pemkab Pangkep",
+  wisata: "Perahu Motor Wisata & Warga",
+  perintis: "Kapal Perintis / KM Sabuk Nusantara",
+};
+
+const SHIP_STATUS_LABELS: Record<string, string> = {
+  operasional: "Beroperasi Normal",
+  sesuai_jadwal: "Sesuai Jadwal Voyage",
+  gangguan: "Terganggu / Ditunda",
+  tidak_beroperasi: "Tidak Beroperasi",
+  info: "Menunggu Informasi Resmi",
+};
 
 export function AdminDashboardView({
   categories,
@@ -36,7 +61,7 @@ export function AdminDashboardView({
   const [authLoading, setAuthLoading] = useState(false);
 
   const [tab, setTab] = useState<
-    "overview" | "places" | "events" | "contributions" | "reviews" | "users"
+    "overview" | "places" | "events" | "contributions" | "reviews" | "users" | "schedules"
   >("overview");
 
   const [overview, setOverview] = useState<{
@@ -93,6 +118,24 @@ export function AdminDashboardView({
   const [catGroup, setCatGroup] = useState<"wisata" | "kuliner" | "umkm">("wisata");
   const [catDesc, setCatDesc] = useState("");
 
+  // Ship Schedule CRUD State
+  const [schedules, setSchedules] = useState<ShipSchedule[]>([]);
+  const [scheduleLoading, setScheduleLoading] = useState(false);
+  const [editingSchedule, setEditingSchedule] = useState<ShipSchedule | null>(null);
+  const [creatingSchedule, setCreatingSchedule] = useState(false);
+  const [scCategory, setScCategory] = useState("pemkab");
+  const [scRouteName, setScRouteName] = useState("");
+  const [scVessel, setScVessel] = useState("");
+  const [scOrigin, setScOrigin] = useState("");
+  const [scDestination, setScDestination] = useState("");
+  const [scDeparture, setScDeparture] = useState("");
+  const [scReturn, setScReturn] = useState("");
+  const [scDuration, setScDuration] = useState("");
+  const [scOperatingDays, setScOperatingDays] = useState("");
+  const [scStatus, setScStatus] = useState("operasional");
+  const [scStatusNote, setScStatusNote] = useState("");
+  const [scSortOrder, setScSortOrder] = useState("0");
+
   useEffect(() => {
     api
       .getAdminBootstrapStatus()
@@ -114,9 +157,25 @@ export function AdminDashboardView({
     }
   };
 
+  const loadSchedules = async () => {
+    setScheduleLoading(true);
+    try {
+      const res = await api.getAdminShipSchedules();
+      setSchedules(Array.isArray(res.schedules) ? res.schedules : []);
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Gagal memuat jadwal kapal.",
+        "error"
+      );
+    } finally {
+      setScheduleLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (hasToken) {
       loadOverview();
+      void loadSchedules();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasToken]);
@@ -304,6 +363,92 @@ export function AdminDashboardView({
     }
   };
 
+  const openCreateScheduleModal = () => {
+    setEditingSchedule(null);
+    setCreatingSchedule(true);
+    setScCategory("pemkab");
+    setScRouteName("");
+    setScVessel("");
+    setScOrigin("");
+    setScDestination("");
+    setScDeparture("");
+    setScReturn("");
+    setScDuration("");
+    setScOperatingDays("");
+    setScStatus("operasional");
+    setScStatusNote("");
+    setScSortOrder("0");
+  };
+
+  const openEditScheduleModal = (item: ShipSchedule) => {
+    setCreatingSchedule(false);
+    setEditingSchedule(item);
+    setScCategory(item.category);
+    setScRouteName(item.route_name);
+    setScVessel(item.vessel);
+    setScOrigin(item.origin);
+    setScDestination(item.destination);
+    setScDeparture(item.departure_time);
+    setScReturn(item.return_time);
+    setScDuration(item.duration);
+    setScOperatingDays(item.operating_days);
+    setScStatus(item.status);
+    setScStatusNote(item.status_note);
+    setScSortOrder(String(item.sort_order ?? 0));
+  };
+
+  const closeScheduleModal = () => {
+    setCreatingSchedule(false);
+    setEditingSchedule(null);
+  };
+
+  const handleSaveSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const payload: ShipScheduleInput = {
+        category: scCategory,
+        routeName: scRouteName,
+        vessel: scVessel,
+        origin: scOrigin,
+        destination: scDestination,
+        departureTime: scDeparture,
+        returnTime: scReturn,
+        duration: scDuration,
+        operatingDays: scOperatingDays,
+        status: scStatus,
+        statusNote: scStatusNote,
+        sortOrder: Number(scSortOrder) || 0,
+      };
+      if (creatingSchedule) {
+        await api.adminCreateShipSchedule(payload);
+        onNotify("Jadwal kapal baru berhasil ditambahkan.", "success");
+      } else if (editingSchedule) {
+        await api.adminUpdateShipSchedule(editingSchedule.id, payload);
+        onNotify("Jadwal kapal berhasil diperbarui.", "success");
+      }
+      closeScheduleModal();
+      await loadSchedules();
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Gagal menyimpan jadwal kapal.",
+        "error"
+      );
+    }
+  };
+
+  const handleDeleteSchedule = async (item: ShipSchedule) => {
+    try {
+      await api.adminDeleteShipSchedule(item.id);
+      onNotify("Jadwal kapal dihapus.", "success");
+      await loadSchedules();
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Gagal menghapus jadwal kapal.",
+        "error"
+      );
+    }
+  };
+
   if (!hasToken) {
     const isFirstRunSetup =
       bootstrap && !bootstrap.hasPasscodeEnv && !bootstrap.isClaimed;
@@ -406,6 +551,7 @@ export function AdminDashboardView({
             id: "events",
             label: `Kelola Event & Festival (${overview?.stats.eventsCount ?? 0})`,
           },
+          { id: "schedules", label: "Kelola Jadwal Kapal" },
           { id: "users", label: "Pengguna & Kategori" },
         ].map((t) => (
           <button
@@ -775,6 +921,112 @@ export function AdminDashboardView({
               </div>
             </div>
           )}
+          {tab === "schedules" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="flex items-center gap-2 text-base font-bold text-[#172B25]">
+                    <Clock className="h-4 w-4 text-[#075B43]" />
+                    <span>Kelola Jadwal Kapal Kepulauan</span>
+                  </h2>
+                  <p className="text-xs text-[#64748B]">
+                    Perbarui jam keberangkatan, kepulangan, dan status operasional kapal
+                    yang tampil di halaman Cuaca &amp; Kapal.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={openCreateScheduleModal}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#075B43] px-4 text-xs font-bold text-white hover:bg-[#054533]"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Tambah Jadwal Kapal</span>
+                </button>
+              </div>
+
+              {scheduleLoading && schedules.length === 0 ? (
+                <div className="flex items-center justify-center gap-2 rounded-2xl border border-[#172B25]/8 bg-white p-8 text-xs font-semibold text-[#64748B]">
+                  <LoaderCircle className="h-4 w-4 animate-spin" />
+                  Memuat jadwal kapal...
+                </div>
+              ) : schedules.length === 0 ? (
+                <div className="rounded-2xl bg-white p-8 text-center text-sm text-[#64748B]">
+                  Belum ada jadwal kapal. Klik &ldquo;Tambah Jadwal Kapal&rdquo; untuk menambahkan.
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-2xl border border-[#172B25]/8 bg-white">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-[#172B25]/8 bg-[#F8FAF9] text-xs text-[#64748B]">
+                      <tr>
+                        <th className="px-4 py-3 font-semibold">Rute &amp; Kategori</th>
+                        <th className="px-4 py-3 font-semibold">Jam Keberangkatan</th>
+                        <th className="px-4 py-3 font-semibold">Status Operasional</th>
+                        <th className="px-4 py-3 text-right font-semibold">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#172B25]/6">
+                      {schedules.map((item) => (
+                        <tr key={item.id} className="hover:bg-[#F8FAF9]/60">
+                          <td className="px-4 py-3">
+                            <p className="font-semibold text-[#172B25]">{item.route_name}</p>
+                            <p className="mt-0.5 text-xs text-[#64748B]">
+                              {SHIP_CATEGORY_LABELS[item.category] || item.category}
+                              {item.vessel ? ` · ${item.vessel}` : ""}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3 text-xs text-[#64748B]">
+                            <p className="flex items-center gap-1 font-semibold text-[#172B25]">
+                              <Ship className="h-3.5 w-3.5 text-[#075B43]" />
+                              {item.departure_time || "-"}
+                            </p>
+                            {item.return_time && (
+                              <p className="mt-1">Pulang: {item.return_time}</p>
+                            )}
+                            {item.operating_days && (
+                              <p className="mt-1">Operasi: {item.operating_days}</p>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-xs">
+                            <span className="inline-flex rounded-full border border-[#172B25]/10 bg-[#F8FAF9] px-2.5 py-1 font-bold text-[#172B25]">
+                              {SHIP_STATUS_LABELS[item.status] || item.status}
+                            </span>
+                            {item.status_note && (
+                              <p className="mt-1.5 max-w-xs text-[11px] leading-snug text-[#64748B]">
+                                {item.status_note}
+                              </p>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                aria-label={`Edit jadwal ${item.route_name}`}
+                                onClick={() => openEditScheduleModal(item)}
+                                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#172B25]/12 text-[#172B25] hover:bg-[#EAF4EF]"
+                              >
+                                <Edit3 className="h-4 w-4" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Hapus jadwal ${item.route_name}`}
+                                onClick={() => {
+                                  void handleDeleteSchedule(item);
+                                }}
+                                className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 text-red-700 hover:bg-red-50"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
           {tab === "users" && (
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               <div className="rounded-2xl border border-[#172B25]/8 bg-white p-5">
@@ -1209,6 +1461,195 @@ export function AdminDashboardView({
                 className="min-h-[42px] rounded-xl bg-[#075B43] px-5 text-xs font-bold text-white"
               >
                 Simpan Event
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Create / Edit Ship Schedule Modal */}
+      {(creatingSchedule || editingSchedule) && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+          onClick={closeScheduleModal}
+        >
+          <form
+            onSubmit={handleSaveSchedule}
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[88vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-[#172B25]">
+                {creatingSchedule
+                  ? "Tambah Jadwal Kapal"
+                  : `Edit Jadwal: ${editingSchedule?.route_name}`}
+              </h3>
+              <button
+                type="button"
+                onClick={closeScheduleModal}
+                aria-label="Tutup form jadwal kapal"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F8FAF9]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="text-xs font-bold text-[#172B25]">Kategori *</label>
+                <select
+                  value={scCategory}
+                  onChange={(e) => setScCategory(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm"
+                >
+                  <option value="pemkab">Kategori 1 — Kapal Pemkab Pangkep</option>
+                  <option value="wisata">Kategori 2 — Perahu Motor Wisata &amp; Warga</option>
+                  <option value="perintis">Kategori 3 — Kapal Perintis / KM Sabuk Nusantara</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-[#172B25]">
+                  Status Operasional *
+                </label>
+                <select
+                  value={scStatus}
+                  onChange={(e) => setScStatus(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm"
+                >
+                  <option value="operasional">Beroperasi Normal</option>
+                  <option value="sesuai_jadwal">Sesuai Jadwal Voyage</option>
+                  <option value="gangguan">Terganggu / Ditunda</option>
+                  <option value="tidak_beroperasi">Tidak Beroperasi</option>
+                  <option value="info">Menunggu Informasi Resmi</option>
+                </select>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="text-xs font-bold text-[#172B25]">Nama Rute *</label>
+                <input
+                  type="text"
+                  required
+                  value={scRouteName}
+                  onChange={(e) => setScRouteName(e.target.value)}
+                  placeholder="Contoh: Rute A: Pelabuhan Maccini Baji – Balang Lompo – ..."
+                  className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="text-xs font-bold text-[#172B25]">Kapal / Moda</label>
+                <input
+                  type="text"
+                  value={scVessel}
+                  onChange={(e) => setScVessel(e.target.value)}
+                  placeholder="Contoh: Kapal Transportasi Antar Pulau Pemkab Pangkep"
+                  className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-[#172B25]">Pelabuhan / Dermaga Asal</label>
+                <input
+                  type="text"
+                  value={scOrigin}
+                  onChange={(e) => setScOrigin(e.target.value)}
+                  placeholder="Pelabuhan Maccini Baji, Labakkang"
+                  className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-[#172B25]">Tujuan / Pulau yang Dilayani</label>
+                <input
+                  type="text"
+                  value={scDestination}
+                  onChange={(e) => setScDestination(e.target.value)}
+                  placeholder="Balang Lompo, Sanane, Bonto Sua, ..."
+                  className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-[#172B25]">Jam Keberangkatan *</label>
+                <input
+                  type="text"
+                  required
+                  value={scDeparture}
+                  onChange={(e) => setScDeparture(e.target.value)}
+                  placeholder="Contoh: 08.00 WITA"
+                  className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-[#172B25]">Jam Kepulangan</label>
+                <input
+                  type="text"
+                  value={scReturn}
+                  onChange={(e) => setScReturn(e.target.value)}
+                  placeholder="Contoh: Siang/sore atau 16.00 WITA"
+                  className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-[#172B25]">Estimasi Tempuh</label>
+                <input
+                  type="text"
+                  value={scDuration}
+                  onChange={(e) => setScDuration(e.target.value)}
+                  placeholder="Contoh: 15–40 menit"
+                  className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-[#172B25]">Hari Operasi</label>
+                <input
+                  type="text"
+                  value={scOperatingDays}
+                  onChange={(e) => setScOperatingDays(e.target.value)}
+                  placeholder="Contoh: Harian"
+                  className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-[#172B25]">Urutan Tampil</label>
+                <input
+                  type="number"
+                  value={scSortOrder}
+                  onChange={(e) => setScSortOrder(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="text-xs font-bold text-[#172B25]">Catatan Status</label>
+                <textarea
+                  rows={2}
+                  value={scStatusNote}
+                  onChange={(e) => setScStatusNote(e.target.value)}
+                  placeholder="Contoh: Berangkat pagi pukul 08.00 WITA, kembali siang/sore."
+                  className="mt-1 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] p-3 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-[#172B25]/8 pt-4">
+              <button
+                type="button"
+                onClick={closeScheduleModal}
+                className="min-h-[42px] rounded-xl border border-[#172B25]/12 px-4 text-xs font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="min-h-[42px] rounded-xl bg-[#075B43] px-5 text-xs font-bold text-white"
+              >
+                Simpan Jadwal
               </button>
             </div>
           </form>

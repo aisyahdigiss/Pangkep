@@ -267,6 +267,23 @@ const SCHEMA_STATEMENTS = [
     status TEXT NOT NULL DEFAULT 'approved',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ship_schedules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug TEXT NOT NULL UNIQUE,
+    category TEXT NOT NULL DEFAULT 'pemkab',
+    route_name TEXT NOT NULL,
+    vessel TEXT NOT NULL DEFAULT '',
+    origin TEXT NOT NULL DEFAULT '',
+    destination TEXT NOT NULL DEFAULT '',
+    departure_time TEXT NOT NULL DEFAULT '',
+    return_time TEXT NOT NULL DEFAULT '',
+    duration TEXT NOT NULL DEFAULT '',
+    operating_days TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'operasional',
+    status_note TEXT NOT NULL DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`
 ];
 
@@ -1196,4 +1213,115 @@ export async function initializeDatabase(): Promise<void> {
   await db.execute("UPDATE places SET contact_info = REPLACE(REPLACE(contact_info, ' (Data Demonstrasi)', ''), 'Data kontak demonstrasi', 'Informasi kontak tersedia di lokasi') WHERE contact_info LIKE '%demonstrasi%' OR contact_info LIKE '%Demonstrasi%'");
 
   await refreshDestinationData(db);
+
+  // Seed jadwal resmi pelabuhan & penyeberangan Kepulauan Pangkep (sekali saja).
+  const shipSeeded = await db.execute({
+    sql: "SELECT value FROM app_settings WHERE key = 'ship_schedules_seeded'",
+    args: [],
+  });
+  if (shipSeeded.rows.length === 0) {
+    const schedules = [
+      {
+        slug: "kapal-pemkab-rute-a",
+        category: "pemkab",
+        route_name: "Rute A: Pelabuhan Maccini Baji – Balang Lompo – Sanane – Bonto Sua – Sarappo Lompo – Maccini Baji",
+        vessel: "Kapal Transportasi Antar Pulau Pemkab Pangkep",
+        origin: "Pelabuhan Maccini Baji, Labakkang",
+        destination: "Balang Lompo, Sanane, Bonto Sua, Sarappo Lompo",
+        departure_time: "08.00 WITA",
+        return_time: "Siang/sore",
+        duration: "",
+        operating_days: "Sesuai jadwal operasional",
+        status: "operasional",
+        status_note: "Berangkat pagi pukul 08.00 WITA, kembali siang/sore.",
+        sort_order: 1,
+      },
+      {
+        slug: "kapal-pemkab-rute-b",
+        category: "pemkab",
+        route_name: "Rute B: Pelabuhan Maccini Baji – Kulambing – Samatellu Lompo – Maccini Baji",
+        vessel: "Kapal Transportasi Antar Pulau Pemkab Pangkep",
+        origin: "Pelabuhan Maccini Baji, Labakkang",
+        destination: "Kulambing, Samatellu Lompo",
+        departure_time: "08.00 WITA",
+        return_time: "",
+        duration: "",
+        operating_days: "Sesuai jadwal operasional",
+        status: "operasional",
+        status_note: "Berangkat pagi pukul 08.00 WITA.",
+        sort_order: 2,
+      },
+      {
+        slug: "perahu-wisata-cambang-saugi-salemo",
+        category: "wisata",
+        route_name: "Pulau Cambang-Cambang, Saugi & Salemo",
+        vessel: "Perahu Motor Wisata & Warga",
+        origin: "Dermaga Sungai Pangkajene & Maccini Baji",
+        destination: "Pulau Cambang-Cambang, Saugi & Salemo",
+        departure_time: "07.00 – 16.00 WITA",
+        return_time: "",
+        duration: "15–40 menit",
+        operating_days: "Harian",
+        status: "operasional",
+        status_note: "Beroperasi harian pukul 07.00 – 16.00 WITA.",
+        sort_order: 1,
+      },
+      {
+        slug: "perahu-wisata-panambungan",
+        category: "wisata",
+        route_name: "Pulau Panambungan",
+        vessel: "Perahu Motor Wisata & Warga",
+        origin: "Dermaga Sungai Pangkajene & Maccini Baji",
+        destination: "Pulau Panambungan",
+        departure_time: "07.00 – 10.00 WITA",
+        return_time: "Maksimal 16.00 WITA",
+        duration: "",
+        operating_days: "Harian",
+        status: "operasional",
+        status_note: "Keberangkatan pagi pukul 07.00 – 10.00 WITA, kepulangan maksimal pukul 16.00 WITA.",
+        sort_order: 2,
+      },
+      {
+        slug: "kapal-perintis-km-sabuk-nusantara",
+        category: "perintis",
+        route_name: "KM Sabuk Nusantara — UPP Maccini Baji → Kec. Liukang Tangaya & Kalmas",
+        vessel: "KM Sabuk Nusantara",
+        origin: "Pelabuhan UPP Maccini Baji",
+        destination: "Pulau Sabalana, Sapuka, Doang-Doangang Caddi, Kalukalukuang, Kapoposang Bali",
+        departure_time: "Sesuai jadwal voyage resmi",
+        return_time: "",
+        duration: "",
+        operating_days: "Sesuai jadwal voyage",
+        status: "sesuai_jadwal",
+        status_note: "Melayani Pulau Sabalana, Sapuka, Doang-Doangang Caddi, Kalukalukuang, dan Kapoposang Bali. Jadwal voyage dapat berubah — periksa halaman resmi UPP Maccini Baji.",
+        sort_order: 1,
+      },
+    ];
+    for (const s of schedules) {
+      await db.execute({
+        sql: `INSERT OR IGNORE INTO ship_schedules
+          (slug, category, route_name, vessel, origin, destination, departure_time, return_time, duration, operating_days, status, status_note, sort_order)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          s.slug,
+          s.category,
+          s.route_name,
+          s.vessel,
+          s.origin,
+          s.destination,
+          s.departure_time,
+          s.return_time,
+          s.duration,
+          s.operating_days,
+          s.status,
+          s.status_note,
+          s.sort_order,
+        ],
+      });
+    }
+    await db.execute({
+      sql: "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('ship_schedules_seeded', '1')",
+      args: [],
+    });
+  }
 }

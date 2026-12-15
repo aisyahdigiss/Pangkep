@@ -400,6 +400,75 @@ async function getPlacesWithRatings(filters?: {
   return rows;
 }
 
+const WILAYAH_API_BASE_URL = "https://wilayah.id/api";
+const WILAYAH_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+const wilayahProxyCache = new Map<string, { expiresAt: number; payload: unknown }>();
+
+async function fetchWilayahApi(pathname: string): Promise<unknown> {
+  const cached = wilayahProxyCache.get(pathname);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.payload;
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  try {
+    const upstream = await fetch(`${WILAYAH_API_BASE_URL}/${pathname}`, {
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    });
+    if (!upstream.ok) {
+      throw new Error(`wilayah.id membalas status ${upstream.status}`);
+    }
+    const payload = (await upstream.json()) as { data?: unknown };
+    if (!payload || !Array.isArray(payload.data)) {
+      throw new Error("Format respons wilayah.id tidak valid.");
+    }
+    if (wilayahProxyCache.size > 40) wilayahProxyCache.clear();
+    wilayahProxyCache.set(pathname, {
+      expiresAt: Date.now() + WILAYAH_CACHE_TTL_MS,
+      payload,
+    });
+    return payload;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+const SHIP_SCHEDULE_CATEGORIES = ["pemkab", "wisata", "perintis"] as const;
+const SHIP_SCHEDULE_STATUSES = [
+  "operasional",
+  "sesuai_jadwal",
+  "gangguan",
+  "tidak_beroperasi",
+  "info",
+] as const;
+
+function mapShipScheduleRow(row: Record<string, unknown>) {
+  return {
+    id: Number(row.id),
+    slug: String(row.slug ?? ""),
+    category: String(row.category ?? "pemkab"),
+    route_name: String(row.route_name ?? ""),
+    vessel: String(row.vessel ?? ""),
+    origin: String(row.origin ?? ""),
+    destination: String(row.destination ?? ""),
+    departure_time: String(row.departure_time ?? ""),
+    return_time: String(row.return_time ?? ""),
+    duration: String(row.duration ?? ""),
+    operating_days: String(row.operating_days ?? ""),
+    status: String(row.status ?? "operasional"),
+    status_note: String(row.status_note ?? ""),
+    sort_order: Number(row.sort_order ?? 0),
+    updated_at: String(row.updated_at ?? ""),
+  };
+}
+
+function cleanShipText(value: unknown, max: number, fallback = ""): string {
+  if (value === undefined || value === null) return fallback;
+  return String(value).replace(/\s+/g, " ").trim().slice(0, max);
+}
+
 function mapEventRow(row: Record<string, unknown>) {
   return {
     id: Number(row.id),
@@ -527,31 +596,61 @@ export async function createApp() {
     });
   });
 
-  // Village lists per district (Pangkep 73.10.*) proxied from wilayah.id.
-  // wilayah.id sends no CORS headers, so the browser cannot call it directly.
-  // The proxy adds permissive CORS and a short cache; upstream stays the source of truth.
-  app.get("/api/wilayah/villages/:code", async (req, res) => {
-    const code = String(req.params.code || "").trim();
-    if (!/^73\.10\.\d{2}$/.test(code)) {
-      res.status(400).json({ error: "Kode kecamatan tidak valid. Gunakan format 73.10.xx" });
+  // Data wilayah resmi Kemendagri via wilayah.id (proxy same-origin, kode Kab. Pangkep 73.10)
+  app.get("/api/wilayah/districts/:code", async (req, res) => {
+    const code = String(req.params.code || "").trim().replace(/\.json$/i, "");
+    if (code !== "73.10") {
+      res.status(400).json({
+        error: "Kode kabupaten tidak didukung. Gunakan 73.10 untuk Kabupaten Pangkep.",
+      });
       return;
     }
-    res.setHeader("Access-Control-Allow-Origin", "*");
     try {
-      const upstream = await fetch(`https://wilayah.id/api/villages/${code}.json`, {
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(8000),
+      const payload = await fetchWilayahApi(`districts/${code}.json`);
+      res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+      res.json(payload);
+    } catch (err) {
+      console.error("Wilayah districts proxy error:", err);
+      res.status(502).json({
+        error: "Data kecamatan resmi wilayah.id sedang tidak dapat dimuat.",
       });
-      if (!upstream.ok) {
-        res.status(502).json({ error: "wilayah.id tidak tersedia saat ini" });
-        return;
-      }
-      const data = (await upstream.json()) as { data?: Array<{ code: string; name: string }> };
-      const villages = (data.data ?? []).map((v) => ({ code: v.code, name: v.name }));
-      res.setHeader("Cache-Control", "public, max-age=86400");
-      res.json({ data: villages });
-    } catch {
-      res.status(502).json({ error: "Gagal terhubung ke wilayah.id" });
+    }
+  });
+
+  app.get("/api/wilayah/villages/:code", async (req, res) => {
+    const code = String(req.params.code || "").trim().replace(/\.json$/i, "");
+    if (!/^73\.10\.\d{2}$/.test(code)) {
+      res.status(400).json({
+        error: "Kode kecamatan tidak valid untuk Kabupaten Pangkep.",
+      });
+      return;
+    }
+    try {
+      const payload = await fetchWilayahApi(`villages/${code}.json`);
+      res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+      res.json(payload);
+    } catch (err) {
+      console.error("Wilayah villages proxy error:", err);
+      res.status(502).json({
+        error: "Data desa & kelurahan resmi wilayah.id sedang tidak dapat dimuat.",
+      });
+    }
+  });
+
+  // Jadwal resmi pelabuhan & penyeberangan Kepulauan Pangkep (publik)
+  app.get("/api/ship-schedules", async (_req, res) => {
+    try {
+      const db = getDb();
+      const rows = await db.execute(
+        `SELECT * FROM ship_schedules
+         ORDER BY CASE category WHEN 'pemkab' THEN 0 WHEN 'wisata' THEN 1 ELSE 2 END, sort_order ASC, id ASC`
+      );
+      res.json({
+        schedules: rows.rows.map((r) => mapShipScheduleRow(r as Record<string, unknown>)),
+      });
+    } catch (err) {
+      console.error("Ship schedules list error:", err);
+      res.status(500).json({ error: "Gagal memuat jadwal kapal kepulauan." });
     }
   });
 
@@ -1897,6 +1996,170 @@ ${storiesText}`,
     } catch (err) {
       logServerError("Delete product error:", err);
       res.status(500).json({ error: "Gagal menghapus produk." });
+    }
+  });
+
+  // Admin CRUD jadwal kapal kepulauan
+  app.get("/api/admin/ship-schedules", requireAdmin, async (_req, res) => {
+    try {
+      const db = getDb();
+      const rows = await db.execute(
+        `SELECT * FROM ship_schedules
+         ORDER BY CASE category WHEN 'pemkab' THEN 0 WHEN 'wisata' THEN 1 ELSE 2 END, sort_order ASC, id ASC`
+      );
+      res.json({
+        schedules: rows.rows.map((r) => mapShipScheduleRow(r as Record<string, unknown>)),
+      });
+    } catch (err) {
+      console.error("Admin ship schedules list error:", err);
+      res.status(500).json({ error: "Gagal memuat daftar jadwal kapal." });
+    }
+  });
+
+  app.post("/api/admin/ship-schedules", requireAdmin, async (req, res) => {
+    try {
+      const b = req.body ?? {};
+      const category = cleanShipText(b.category, 20, "pemkab");
+      if (!(SHIP_SCHEDULE_CATEGORIES as readonly string[]).includes(category)) {
+        res.status(400).json({ error: "Kategori jadwal kapal tidak valid." });
+        return;
+      }
+      const routeName = cleanShipText(b.routeName, 180);
+      if (routeName.length < 2) {
+        res.status(400).json({ error: "Nama rute kapal minimal 2 karakter." });
+        return;
+      }
+      const statusRaw = cleanShipText(b.status, 30, "operasional");
+      const status = (SHIP_SCHEDULE_STATUSES as readonly string[]).includes(statusRaw)
+        ? statusRaw
+        : "operasional";
+      const sortOrder = Number.isFinite(Number(b.sortOrder)) ? Math.round(Number(b.sortOrder)) : 0;
+
+      const db = getDb();
+      const slug = sanitizeSlug(routeName);
+      await db.execute({
+        sql: `INSERT INTO ship_schedules
+          (slug, category, route_name, vessel, origin, destination, departure_time, return_time, duration, operating_days, status, status_note, sort_order)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          slug,
+          category,
+          routeName,
+          cleanShipText(b.vessel, 120),
+          cleanShipText(b.origin, 140),
+          cleanShipText(b.destination, 220),
+          cleanShipText(b.departureTime, 120),
+          cleanShipText(b.returnTime, 120),
+          cleanShipText(b.duration, 80),
+          cleanShipText(b.operatingDays, 120),
+          status,
+          cleanShipText(b.statusNote, 400),
+          sortOrder,
+        ],
+      });
+      res.status(201).json({ message: "Jadwal kapal berhasil ditambahkan." });
+    } catch (err) {
+      console.error("Admin create ship schedule error:", err);
+      res.status(500).json({ error: "Gagal menambahkan jadwal kapal." });
+    }
+  });
+
+  app.put("/api/admin/ship-schedules/:id", requireAdmin, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const db = getDb();
+      const found = await db.execute({
+        sql: "SELECT * FROM ship_schedules WHERE id = ?",
+        args: [id],
+      });
+      const existingRow = found.rows[0] as Record<string, unknown> | undefined;
+      if (!existingRow) {
+        res.status(404).json({ error: "Jadwal kapal tidak ditemukan." });
+        return;
+      }
+      const current = mapShipScheduleRow(existingRow);
+      const b = req.body ?? {};
+
+      const category =
+        b.category === undefined ? current.category : cleanShipText(b.category, 20, current.category);
+      if (!(SHIP_SCHEDULE_CATEGORIES as readonly string[]).includes(category)) {
+        res.status(400).json({ error: "Kategori jadwal kapal tidak valid." });
+        return;
+      }
+      const routeName =
+        b.routeName === undefined ? current.route_name : cleanShipText(b.routeName, 180, current.route_name);
+      if (routeName.length < 2) {
+        res.status(400).json({ error: "Nama rute kapal minimal 2 karakter." });
+        return;
+      }
+      const statusCandidate =
+        b.status === undefined ? current.status : cleanShipText(b.status, 30, current.status);
+      const status = (SHIP_SCHEDULE_STATUSES as readonly string[]).includes(statusCandidate)
+        ? statusCandidate
+        : current.status;
+      const sortOrder =
+        b.sortOrder === undefined || b.sortOrder === null || !Number.isFinite(Number(b.sortOrder))
+          ? current.sort_order
+          : Math.round(Number(b.sortOrder));
+
+      await db.execute({
+        sql: `UPDATE ship_schedules SET
+          category = ?,
+          route_name = ?,
+          vessel = ?,
+          origin = ?,
+          destination = ?,
+          departure_time = ?,
+          return_time = ?,
+          duration = ?,
+          operating_days = ?,
+          status = ?,
+          status_note = ?,
+          sort_order = ?,
+          updated_at = datetime('now')
+          WHERE id = ?`,
+        args: [
+          category,
+          routeName,
+          b.vessel === undefined ? current.vessel : cleanShipText(b.vessel, 120, current.vessel),
+          b.origin === undefined ? current.origin : cleanShipText(b.origin, 140, current.origin),
+          b.destination === undefined
+            ? current.destination
+            : cleanShipText(b.destination, 220, current.destination),
+          b.departureTime === undefined
+            ? current.departure_time
+            : cleanShipText(b.departureTime, 120, current.departure_time),
+          b.returnTime === undefined
+            ? current.return_time
+            : cleanShipText(b.returnTime, 120, current.return_time),
+          b.duration === undefined ? current.duration : cleanShipText(b.duration, 80, current.duration),
+          b.operatingDays === undefined
+            ? current.operating_days
+            : cleanShipText(b.operatingDays, 120, current.operating_days),
+          status,
+          b.statusNote === undefined
+            ? current.status_note
+            : cleanShipText(b.statusNote, 400, current.status_note),
+          sortOrder,
+          id,
+        ],
+      });
+      res.json({ message: "Jadwal kapal berhasil diperbarui." });
+    } catch (err) {
+      console.error("Admin update ship schedule error:", err);
+      res.status(500).json({ error: "Gagal memperbarui jadwal kapal." });
+    }
+  });
+
+  app.delete("/api/admin/ship-schedules/:id", requireAdmin, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const db = getDb();
+      await db.execute({ sql: "DELETE FROM ship_schedules WHERE id = ?", args: [id] });
+      res.json({ message: "Jadwal kapal dihapus." });
+    } catch (err) {
+      console.error("Admin delete ship schedule error:", err);
+      res.status(500).json({ error: "Gagal menghapus jadwal kapal." });
     }
   });
 

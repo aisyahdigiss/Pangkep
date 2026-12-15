@@ -8,11 +8,40 @@ import type {
   RegionalEvent,
   Review,
   SavedItinerary,
+  ShipSchedule,
+  ShipScheduleInput,
   Story,
   UmkmProfile,
   UmkmStore,
   UserProfile,
 } from "./types";
+import {
+  readCache,
+  SHIP_SCHEDULES_CACHE_KEY,
+  wilayahVillagesCacheKey,
+  WILAYAH_DISTRICTS_CACHE_KEY,
+  writeCache,
+} from "./utils/offlineCache";
+
+export const PANGKEP_REGION_CODE = "73.10";
+
+export interface WilayahDistrictRaw {
+  code: string;
+  name: string;
+}
+
+export interface WilayahVillageRaw {
+  code: string;
+  name: string;
+}
+
+export interface WilayahListResponse<T> {
+  data: T[];
+  meta?: {
+    updated_at?: string;
+    administrative_area_level?: number;
+  };
+}
 
 const AUTH_TOKEN_KEY = "explorepangkep.auth.token";
 let memoryToken: string | null = null;
@@ -436,4 +465,82 @@ export const api = {
       body: JSON.stringify(payload),
       useAdminToken: true,
     }),
+
+  // Jadwal kapal kepulauan (publik)
+  getShipSchedules: async () => {
+    try {
+      const res = await apiFetch<{ schedules: ShipSchedule[] }>("/api/ship-schedules");
+      if (Array.isArray(res.schedules)) {
+        writeCache(SHIP_SCHEDULES_CACHE_KEY, res.schedules);
+      }
+      return res;
+    } catch (err) {
+      const cached = readCache<ShipSchedule[]>(SHIP_SCHEDULES_CACHE_KEY);
+      if (cached && Array.isArray(cached.data)) {
+        return { schedules: cached.data };
+      }
+      throw err;
+    }
+  },
+
+  // Admin CRUD jadwal kapal
+  getAdminShipSchedules: () =>
+    apiFetch<{ schedules: ShipSchedule[] }>("/api/admin/ship-schedules", {
+      useAdminToken: true,
+    }),
+
+  adminCreateShipSchedule: (payload: ShipScheduleInput) =>
+    apiFetch<{ message: string }>("/api/admin/ship-schedules", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      useAdminToken: true,
+    }),
+
+  adminUpdateShipSchedule: (id: number, payload: ShipScheduleInput) =>
+    apiFetch<{ message: string }>(`/api/admin/ship-schedules/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+      useAdminToken: true,
+    }),
+
+  adminDeleteShipSchedule: (id: number) =>
+    apiFetch<{ message: string }>(`/api/admin/ship-schedules/${id}`, {
+      method: "DELETE",
+      useAdminToken: true,
+    }),
+
+  getWilayahDistricts: async () => {
+    try {
+      const res = await apiFetch<WilayahListResponse<WilayahDistrictRaw>>(
+        `/api/wilayah/districts/${PANGKEP_REGION_CODE}`
+      );
+      if (Array.isArray(res.data) && res.data.length > 0) {
+        writeCache(WILAYAH_DISTRICTS_CACHE_KEY, res);
+      }
+      return res;
+    } catch (err) {
+      const cached = readCache<WilayahListResponse<WilayahDistrictRaw>>(
+        WILAYAH_DISTRICTS_CACHE_KEY
+      );
+      if (cached) return cached.data;
+      throw err;
+    }
+  },
+
+  getWilayahVillages: async (districtCode: string) => {
+    const key = wilayahVillagesCacheKey(districtCode);
+    try {
+      const res = await apiFetch<WilayahListResponse<WilayahVillageRaw>>(
+        `/api/wilayah/villages/${encodeURIComponent(districtCode)}`
+      );
+      if (Array.isArray(res.data)) {
+        writeCache(key, res);
+      }
+      return res;
+    } catch (err) {
+      const cached = readCache<WilayahListResponse<WilayahVillageRaw>>(key);
+      if (cached) return cached.data;
+      throw err;
+    }
+  },
 };

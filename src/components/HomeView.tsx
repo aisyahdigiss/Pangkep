@@ -12,11 +12,12 @@ import {
   Waves,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import type { AppPage, Place } from "../types";
+import type { AppPage, Place, UmkmProfile } from "../types";
 import { totalUmkmCount } from "../lib/umkmCounts";
 
 interface HomeViewProps {
   places: Place[];
+  umkmStores?: UmkmProfile[];
   onSelectPlace: (place: Place) => void;
   onNavigate: (
     page: AppPage,
@@ -219,7 +220,7 @@ const NAV_LINKS: Array<{ id: AppPage; label: string }> = [
   { id: "maritime", label: "Cuaca & Kapal" },
 ];
 
-export function HomeView({ places, onSelectPlace, onNavigate }: HomeViewProps) {
+export function HomeView({ places, umkmStores = [], onSelectPlace, onNavigate }: HomeViewProps) {
   const [slideIndex, setSlideIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [filter, setFilter] = useState<CuratedFilter>("all");
@@ -275,7 +276,7 @@ export function HomeView({ places, onSelectPlace, onNavigate }: HomeViewProps) {
     );
   };
 
-  const umkmTotal = totalUmkmCount(places);
+  const umkmTotal = totalUmkmCount(places, umkmStores);
 
   const visibleCurated = CURATED.filter(
     (item) => filter === "all" || item.group === filter

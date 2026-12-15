@@ -27,7 +27,8 @@ import {
   type WilayahDistrictRaw,
   type WilayahVillageRaw,
 } from "../api";
-import type { AppPage } from "../types";
+import type { AppPage, Place, UmkmProfile } from "../types";
+import { districtUmkmCount, totalUmkmCount } from "../lib/umkmCounts";
 
 export interface AboutPangkepFilter {
   kind?: string;
@@ -336,8 +337,12 @@ function getWilayahErrorMessage(err: unknown, fallback: string): string {
 
 export function AboutPangkepView({
   onNavigate,
+  places = [],
+  umkmStores = [],
 }: {
   onNavigate: (page: AppPage, opts?: AboutPangkepFilter) => void;
+  places?: Place[];
+  umkmStores?: UmkmProfile[];
 }) {
   const [tab, setTab] = useState<FilterTab>("all");
   const [query, setQuery] = useState("");

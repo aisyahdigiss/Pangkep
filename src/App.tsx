@@ -168,6 +168,7 @@ export default function App() {
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [places, setPlaces] = useState<Place[]>([]);
+  const [umkmStores, setUmkmStores] = useState<UmkmProfile[]>([]);
   const [stories, setStories] = useState<Story[]>([]);
   const [events, setEvents] = useState<RegionalEvent[]>([]);
   const [regions, setRegions] = useState<string[]>([]);
@@ -331,6 +332,7 @@ export default function App() {
       setStories(data.stories);
       setEvents(data.events || []);
       setRegions(data.regions);
+      setUmkmStores(data.umkmStores || []);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Gagal memuat data Pangkep.");
     } finally {
@@ -670,6 +672,7 @@ export default function App() {
             {page === "home" && (
               <HomeView
                 places={places}
+                umkmStores={umkmStores}
                 onSelectPlace={handleSelectPlace}
                 onNavigate={navigate}
               />
@@ -796,7 +799,7 @@ export default function App() {
 
             {page === "about" && <AboutView onNavigate={navigate} />}
 
-            {page === "about-pangkep" && <AboutPangkepView onNavigate={navigate} />}
+            {page === "about-pangkep" && <AboutPangkepView onNavigate={navigate} places={places} umkmStores={umkmStores} />}
 
             {page === "maritime" && <MaritimeView />}
 

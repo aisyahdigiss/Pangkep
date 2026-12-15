@@ -27,6 +27,11 @@ if (!token) {
   console.log("alt login", alt.status, JSON.stringify(alt.data).slice(0, 200));
   if (alt.data?.token) token = alt.data.token;
 }
+if (!token) {
+  const claim = await j("/api/admin/claim", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ passcode: "verify-admin-3100" }) });
+  console.log("claim", claim.status, JSON.stringify(claim.data).slice(0, 150));
+  if (claim.data?.token) token = claim.data.token;
+}
 if (!token) fail("tidak bisa login admin - cek passcode env/claim");
 console.log("token obtained");
 

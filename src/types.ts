@@ -109,6 +109,7 @@ export interface SiteSettings {
   aboutHeroImage?: string;
   homeTitle?: string;
   homeSubtitle?: string;
+  defaultWhatsapp?: string;
 }
 
 export interface DistrictOverride {

@@ -63,6 +63,7 @@ export function parseSiteSettings(raw: Record<string, string> | undefined): Site
   if (raw["site_about_hero_image"]) out.aboutHeroImage = raw["site_about_hero_image"];
   if (raw["site_home_title"]) out.homeTitle = raw["site_home_title"];
   if (raw["site_home_subtitle"]) out.homeSubtitle = raw["site_home_subtitle"];
+  if (raw["site_default_whatsapp"]) out.defaultWhatsapp = raw["site_default_whatsapp"];
   return out;
 }
 

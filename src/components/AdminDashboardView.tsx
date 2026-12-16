@@ -47,6 +47,8 @@ interface AdminDashboardViewProps {
   onRefreshPublicData: () => Promise<void>;
   onNotify: (msg: string, type?: "success" | "error") => void;
   onLogout?: () => void;
+  openLiveChatSignal?: number;
+  onChatSeen?: () => void;
 }
 
 const SHIP_CATEGORY_LABELS: Record<string, string> = {
@@ -70,6 +72,8 @@ export function AdminDashboardView({
   onRefreshPublicData,
   onNotify,
   onLogout,
+  openLiveChatSignal,
+  onChatSeen,
 }: AdminDashboardViewProps) {
   const [hasToken, setHasToken] = useState<boolean>(
     Boolean(getAdminToken()) || user?.role === "admin"
@@ -97,6 +101,10 @@ export function AdminDashboardView({
     | "livechat"
   >("overview");
   const [liveChatPending, setLiveChatPending] = useState(0);
+
+  useEffect(() => {
+    if (openLiveChatSignal && openLiveChatSignal > 0) setTab("livechat");
+  }, [openLiveChatSignal]);
 
   // Form tambah akun admin
   const [adminName, setAdminName] = useState("");
@@ -901,7 +909,7 @@ export function AdminDashboardView({
           )}
 
           {tab === "livechat" && (
-            <AdminLiveChatSection onNotify={onNotify} />
+            <AdminLiveChatSection onNotify={onNotify} onChatSeen={onChatSeen} />
           )}
 
           {tab === "budaya" && (

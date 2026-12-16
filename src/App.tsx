@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
+  Bell,
   Calendar,
   CheckCircle2,
   Compass,
@@ -25,7 +26,7 @@ import {
   XCircle,
   Youtube,
 } from "lucide-react";
-import { api, getAdminToken, getAuthToken, setAuthToken } from "./api";
+import { api, getAdminAuthToken, getAdminToken, getAuthToken, setAuthToken } from "./api";
 import { AboutPangkepView } from "./components/AboutPangkepView";
 import { AdminDashboardView } from "./components/AdminDashboardView";
 import { AssistantView } from "./components/AssistantView";
@@ -59,6 +60,7 @@ import type {
   SiteSettings,
 } from "./types";
 import { parseSiteSettings } from "./lib/siteSettings";
+import { fetchAllSessions, subscribeSessions, type ChatSession } from "./lib/liveChat";
 import { OFFLINE_BANNER_TEXT } from "./utils/offlineCache";
 
 interface ExploreFilterState {
@@ -209,6 +211,10 @@ export default function App() {
     type: "success" | "error";
   } | null>(null);
 
+  const [adminChatUnread, setAdminChatUnread] = useState(0);
+  const [adminLiveChatSignal, setAdminLiveChatSignal] = useState(0);
+  const adminSeenMsgIdsRef = useRef<Set<string> | null>(null);
+
   // Status koneksi nyata: cek /api/health (tidak di-cache Service Worker) agar
   // banner Mode Offline akurat, bukan hanya bergantung pada navigator.onLine.
   const [isOnline, setIsOnline] = useState<boolean>(() =>
@@ -257,6 +263,103 @@ export default function App() {
     const timer = setTimeout(() => setToast(null), 4000);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  const markAdminChatSeen = useCallback(() => {
+    try {
+      localStorage.setItem("explorepangkep_admin_chat_last_seen_at", new Date().toISOString());
+    } catch {
+      // Abaikan jika storage diblokir.
+    }
+    setAdminChatUnread(0);
+  }, []);
+
+  // Notifikasi admin: polling sesi live chat saat akun admin aktif.
+  useEffect(() => {
+    const isAdminUser = user?.role === "admin" || Boolean(getAdminToken());
+    if (!isAdminUser) {
+      adminSeenMsgIdsRef.current = null;
+      setAdminChatUnread(0);
+      return;
+    }
+    let cancelled = false;
+    const lastSeenKey = "explorepangkep_admin_chat_last_seen_at";
+    const getLastSeen = (): string => {
+      try {
+        let v = localStorage.getItem(lastSeenKey);
+        if (!v) {
+          v = new Date().toISOString();
+          localStorage.setItem(lastSeenKey, v);
+        }
+        return v;
+      } catch {
+        return new Date().toISOString();
+      }
+    };
+    const sync = () => {
+      const token = getAdminAuthToken();
+      if (!token) return;
+      fetchAllSessions(token)
+        .then((rows: ChatSession[]) => {
+          if (cancelled) return;
+          const lastSeen = getLastSeen();
+          const currentIds = new Set<string>();
+          const newMessages: Array<{ session: ChatSession; text: string; at: string }> = [];
+          let unread = 0;
+          for (const s of rows) {
+            for (const m of s.messages) {
+              if (m.role !== "visitor") continue;
+              currentIds.add(m.id);
+              if (m.at > lastSeen) unread += 1;
+              if (adminSeenMsgIdsRef.current && !adminSeenMsgIdsRef.current.has(m.id)) {
+                newMessages.push({ session: s, text: m.text, at: m.at });
+              }
+            }
+          }
+          if (adminSeenMsgIdsRef.current === null) {
+            adminSeenMsgIdsRef.current = currentIds;
+          } else {
+            adminSeenMsgIdsRef.current = currentIds;
+            if (newMessages.length > 0) {
+              newMessages.sort((a, b) => a.at.localeCompare(b.at));
+              const latest = newMessages[newMessages.length - 1];
+              const preview = latest.text.replace(/\s+/g, " ").trim().slice(0, 90);
+              const label =
+                newMessages.length > 1
+                  ? `${newMessages.length} pesan baru, terbaru dari ${latest.session.visitorName}: ${preview}`
+                  : `Pesan baru dari ${latest.session.visitorName}: ${preview}`;
+              notify(label, "success");
+              if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+                try {
+                  const n = new Notification("Pesan baru Live Chat ExplorePangkep", {
+                    body: `${latest.session.visitorName}: ${preview}`,
+                    tag: "explorepangkep-admin-chat",
+                  });
+                  n.onclick = () => {
+                    window.focus();
+                    navigate("admin");
+                    setAdminLiveChatSignal((v) => v + 1);
+                    markAdminChatSeen();
+                  };
+                } catch {
+                  // Browser menolak notifikasi.
+                }
+              }
+            }
+          }
+          setAdminChatUnread(unread);
+        })
+        .catch(() => {
+          // Polling berikutnya mencoba lagi.
+        });
+    };
+    sync();
+    const stop = subscribeSessions(sync, true);
+    return () => {
+      cancelled = true;
+      stop();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.role, notify, markAdminChatSeen]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -557,6 +660,34 @@ export default function App() {
 
             {/* Theme toggle + user profile avatar */}
             <div className="ml-auto flex shrink-0 items-center gap-2 md:ml-0">
+              {(user?.role === "admin" || getAdminToken()) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    markAdminChatSeen();
+                    setAdminLiveChatSignal((v) => v + 1);
+                    navigate("admin");
+                  }}
+                  title={
+                    adminChatUnread > 0
+                      ? `${adminChatUnread} pesan live chat baru`
+                      : "Notifikasi pesan masuk admin"
+                  }
+                  aria-label={
+                    adminChatUnread > 0
+                      ? `Buka notifikasi admin, ${adminChatUnread} pesan baru`
+                      : "Buka notifikasi pesan masuk admin"
+                  }
+                  className="pk-icon-btn relative flex h-10 w-10 items-center justify-center rounded-full"
+                >
+                  <Bell className="h-[18px] w-[18px]" />
+                  {adminChatUnread > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-extrabold text-white ring-2 ring-[var(--pk-bg)]">
+                      {adminChatUnread > 9 ? "9+" : adminChatUnread}
+                    </span>
+                  )}
+                </button>
+              )}
               {user?.role === "admin" && (
                 <button
                   type="button"
@@ -845,6 +976,8 @@ export default function App() {
                   onRefreshPublicData={loadPublicData}
                   onNotify={notify}
                   onLogout={handleLogout}
+                  openLiveChatSignal={adminLiveChatSignal}
+                  onChatSeen={markAdminChatSeen}
                 />
               ) : (
                 <section className="mx-auto max-w-lg rounded-3xl border border-[#172B25]/8 bg-white p-8 text-center shadow-sm">

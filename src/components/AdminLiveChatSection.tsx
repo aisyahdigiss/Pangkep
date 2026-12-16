@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  Bell,
   CheckCircle2,
   Download,
   MessageCircle,
@@ -67,9 +68,10 @@ function downloadFile(name: string, content: string, mime: string) {
 
 interface AdminLiveChatSectionProps {
   onNotify: (msg: string, type?: "success" | "error") => void;
+  onChatSeen?: () => void;
 }
 
-export function AdminLiveChatSection({ onNotify }: AdminLiveChatSectionProps) {
+export function AdminLiveChatSection({ onNotify, onChatSeen }: AdminLiveChatSectionProps) {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -79,6 +81,9 @@ export function AdminLiveChatSection({ onNotify }: AdminLiveChatSectionProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [showTemplates, setShowTemplates] = useState(false);
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | "unsupported">(
+    () => (typeof window !== "undefined" && "Notification" in window ? Notification.permission : "unsupported")
+  );
 
   // Ambil dari server + polling 3 detik agar chat antar perangkat sinkron.
   useEffect(() => {
@@ -90,6 +95,7 @@ export function AdminLiveChatSection({ onNotify }: AdminLiveChatSectionProps) {
           setSessions(rows);
           setLoading(false);
           setLoadError("");
+          onChatSeen?.();
         })
         .catch((err) => {
           if (cancelled) return;
@@ -103,7 +109,8 @@ export function AdminLiveChatSection({ onNotify }: AdminLiveChatSectionProps) {
       cancelled = true;
       stop();
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onChatSeen]);
 
   const stats = useMemo(() => {
     const pending = sessions.filter((s) => s.status === "pending").length;
@@ -241,6 +248,22 @@ export function AdminLiveChatSection({ onNotify }: AdminLiveChatSectionProps) {
     onNotify("Rekap chat (.json) terunduh.", "success");
   };
 
+  const enableBrowserNotification = async () => {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    try {
+      const permission = await Notification.requestPermission();
+      setNotifPermission(permission);
+      onNotify(
+        permission === "granted"
+          ? "Notifikasi browser aktif. Admin akan diberi tahu saat ada pesan masuk."
+          : "Izin notifikasi browser belum diberikan.",
+        permission === "granted" ? "success" : "error"
+      );
+    } catch {
+      onNotify("Gagal meminta izin notifikasi browser.", "error");
+    }
+  };
+
   const statusBadge = (st: ChatStatus) => {
     if (st === "pending")
       return "bg-rose-50 text-rose-700 ring-1 ring-rose-600/20";
@@ -280,6 +303,20 @@ export function AdminLiveChatSection({ onNotify }: AdminLiveChatSectionProps) {
             />
           </div>
           <div className="flex flex-wrap gap-2">
+            {notifPermission === "default" && (
+              <button
+                type="button"
+                onClick={() => void enableBrowserNotification()}
+                className="inline-flex min-h-[11px] items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-800 hover:bg-amber-100"
+              >
+                <Bell className="h-4 w-4" /> Aktifkan Notifikasi Browser
+              </button>
+            )}
+            {notifPermission === "granted" && (
+              <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-700">
+                <Bell className="h-4 w-4" /> Notifikasi browser aktif
+              </span>
+            )}
             <button
               type="button"
               onClick={exportCsv}

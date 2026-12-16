@@ -1521,15 +1521,6 @@ export function PlaceDetailView({
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <a
-                      href={getGoogleMapsNavigateUrl(place)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full bg-[#075B43] px-4 font-bold text-white hover:bg-[#054533]"
-                    >
-                      <Navigation className="h-3.5 w-3.5" />
-                      <span>Navigasi Google Maps</span>
-                    </a>
                     {isIslandLocation(place.region, place.name) && (
                       <a
                         href={getGoogleMapsPierNavigateUrl()}
@@ -1555,16 +1546,6 @@ export function PlaceDetailView({
                 {priceSummary}
               </p>
             </div>
-
-            <a
-              href={getGoogleMapsNavigateUrl(place)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-[#075B43] px-5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#054533]"
-            >
-              <Navigation className="h-4 w-4" />
-              <span>Navigasi Google Maps</span>
-            </a>
 
             {isIslandLocation(place.region, place.name) && (
               <a

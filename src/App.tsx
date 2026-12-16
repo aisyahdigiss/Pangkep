@@ -710,6 +710,10 @@ export default function App() {
                 favoriteIds={favoriteIds}
                 initialFilter={exploreFilter}
                 loading={loading}
+                user={user}
+                onNotify={notify}
+                onRequireAuth={() => navigate("auth")}
+                defaultWhatsapp={siteSettings.defaultWhatsapp}
                 onToggleFavorite={handleToggleFavorite}
                 onSelectPlace={handleSelectPlace}
               />

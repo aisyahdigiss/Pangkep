@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
-import { Compass, LayoutGrid, List, MapPin, MessageCircle, RotateCcw, Search, Store } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Compass, LayoutGrid, List, MapPin, MessageCircle, Minus, Plus, RotateCcw, Search, ShoppingBag, Store, Upload, X } from "lucide-react";
+import { compressImageFile } from "../lib/imageCompress";
+import type { UserProfile } from "../types";
 import { api } from "../api";
 import type { Category, Place, UmkmStore } from "../types";
 import { isValidWaNumber, normalizeWaNumber, resolveOrderWaTarget } from "../lib/waNumber";
@@ -18,6 +20,10 @@ interface ExploreViewProps {
     localGemsOnly?: boolean;
   };
   loading: boolean;
+  user?: UserProfile | null;
+  onNotify?: (msg: string, type?: "success" | "error") => void;
+  onRequireAuth?: () => void;
+  defaultWhatsapp?: string;
   onToggleFavorite: (id: number) => void;
   onSelectPlace: (place: Place) => void;
 }
@@ -29,6 +35,10 @@ export function ExploreView({
   favoriteIds,
   initialFilter,
   loading,
+  user,
+  onNotify,
+  onRequireAuth,
+  defaultWhatsapp,
   onToggleFavorite,
   onSelectPlace,
 }: ExploreViewProps) {
@@ -43,6 +53,20 @@ export function ExploreView({
   );
   const [layoutMode, setLayoutMode] = useState<"grid" | "list">("grid");
   const [stores, setStores] = useState<UmkmStore[]>([]);
+
+  // Checkout UMKM mandiri (tanpa tautan tempat)
+  const [activeStore, setActiveStore] = useState<UmkmStore | null>(null);
+  const [showCheckout, setShowCheckout] = useState(false);
+  const [quantities, setQuantities] = useState<Record<number, number>>({});
+  const [paymentMethod, setPaymentMethod] = useState<"qris" | "bayar_nanti">("bayar_nanti");
+  const [orderNote, setOrderNote] = useState("");
+  const [buyerName, setBuyerName] = useState("");
+  const [buyerWa, setBuyerWa] = useState("");
+  const [orderCode, setOrderCode] = useState("");
+  const [proofImage, setProofImage] = useState("");
+  const [proofName, setProofName] = useState("");
+  const [checkoutReminder, setCheckoutReminder] = useState(false);
+  const savedOrderRef = useRef("");
 
   useEffect(() => {
     api
@@ -107,6 +131,194 @@ export function ExploreView({
     setSort("popular");
     setQuery("");
     setOnlyLocalGems(false);
+  };
+
+  type BuyerOrderRecord = {
+    code: string;
+    storeName: string;
+    itemsText: string;
+    total: number;
+    paymentMethod: "qris" | "bayar_nanti";
+    proofImage: string;
+    pickupText: string;
+    buyerName: string;
+    buyerWa: string;
+    createdAt: string;
+  };
+  const ORDERS_STORAGE_KEY = "explorepangkep.orders.v1";
+
+  function generateOrderCode(): string {
+    return `PKP-${String(Math.floor(1000 + Math.random() * 9000))}`;
+  }
+
+  function saveBuyerOrder(record: BuyerOrderRecord): void {
+    try {
+      const raw = localStorage.getItem(ORDERS_STORAGE_KEY);
+      const arr: BuyerOrderRecord[] = raw ? JSON.parse(raw) : [];
+      arr.unshift(record);
+      localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(arr.slice(0, 30)));
+    } catch {
+      // best-effort
+    }
+  }
+
+  const openStoreCheckout = (store: UmkmStore) => {
+    if (!user) {
+      onNotify?.("Silakan masuk atau daftar akun dulu untuk memesan.", "error");
+      onRequireAuth?.();
+      return;
+    }
+    setActiveStore(store);
+    setQuantities({});
+    setPaymentMethod(store.qris_image_url?.trim() ? "bayar_nanti" : "bayar_nanti");
+    setOrderNote("");
+    setBuyerName(user?.name || "");
+    setBuyerWa(user?.phone || "");
+    setOrderCode(generateOrderCode());
+    setProofImage("");
+    setProofName("");
+    setCheckoutReminder(false);
+    savedOrderRef.current = "";
+    setShowCheckout(true);
+  };
+
+  const closeCheckout = () => {
+    setShowCheckout(false);
+    setCheckoutReminder(false);
+  };
+
+  useEffect(() => {
+    if (user?.name) setBuyerName((prev) => prev || user.name);
+    if (user?.phone) setBuyerWa((prev) => prev || user.phone || "");
+  }, [user]);
+
+  const orderItems = (activeStore?.products || []).filter(
+    (product) => product.is_available && (quantities[product.id] || 0) > 0
+  );
+  const orderTotal = orderItems.reduce(
+    (sum, product) => sum + product.price * (quantities[product.id] || 0),
+    0
+  );
+
+  const buildOrderMessage = () => {
+    if (!activeStore) return "";
+    const fmt = (n: number) => n.toLocaleString("id-ID");
+    const lines = orderItems.map(
+      (product) =>
+        `- ${product.name} (${quantities[product.id] || 0}x) = Rp${fmt(
+          product.price * (quantities[product.id] || 0)
+        )}`
+    );
+    const metodePembayaran =
+      paymentMethod === "qris"
+        ? "QRIS Dinamis (Sudah Upload Bukti Bayar)"
+        : "Bayar Nanti (COD)";
+    const statusBukti =
+      paymentMethod === "qris"
+        ? "Sudah di-upload di aplikasi - siap dilampirkan fotonya di chat ini"
+        : "Bayar di tempat";
+    return [
+      `Halo *${activeStore.business_name}*! Saya ingin memesan melalui *ExplorePangkep* 🌴`,
+      "",
+      `*ID Pesanan:* #${orderCode}`,
+      `*Nama Pemesan:* ${buyerName.trim() || user?.name || "Pembeli"}`,
+      `*No. WA Pemesan:* ${buyerWa.trim() || user?.phone || "-"}`,
+      "",
+      "*Rincian Pesanan:*",
+      ...lines,
+      `*Total Tagihan:* *Rp${fmt(orderTotal)}*`,
+      "",
+      `*Pengambilan:* Ambil di Lokasi UMKM`,
+      `*Catatan:* ${orderNote.trim() || "-"}`,
+      "",
+      `*Metode Pembayaran:* ${metodePembayaran}`,
+      `*Status Bukti Bayar:* ${statusBukti}`,
+      "",
+      "Mohon konfirmasi ketersediaan pesanan saya ya. Terima kasih! 🙏",
+    ].join("\n");
+  };
+
+  const handleProofFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const data = await compressImageFile(file);
+      setProofImage(data);
+      setProofName(file.name);
+      onNotify?.("Bukti pembayaran terkompresi dan siap dilampirkan.", "success");
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : "Gagal memproses bukti bayar", "error");
+    }
+  };
+
+  const openWaTarget = () => {
+    if (!activeStore) return;
+    const target = resolveOrderWaTarget(activeStore.whatsapp, defaultWhatsapp);
+    if (!/^62\d{8,}$/.test(target)) {
+      onNotify?.(
+        "Nomor WhatsApp penjual belum terdaftar dan nomor demo admin belum diatur. Hubungi penjual langsung.",
+        "error"
+      );
+      return;
+    }
+    window.open(
+      `https://wa.me/${target}?text=${encodeURIComponent(buildOrderMessage())}`,
+      "_blank",
+      "noopener,noreferrer"
+    );
+    onNotify?.("Pesan dibuka di WhatsApp. Kirim pesan untuk menyelesaikan pesanan.", "success");
+    closeCheckout();
+  };
+
+  const handleSendOrder = () => {
+    if (!activeStore) return;
+    if (orderItems.length === 0) {
+      onNotify?.("Pilih jumlah produk yang ingin dipesan.", "error");
+      return;
+    }
+    if (checkoutReminder) {
+      openWaTarget();
+      return;
+    }
+    if (buyerName.trim().length < 2) {
+      onNotify?.("Isi nama lengkap pembeli.", "error");
+      return;
+    }
+    const waPembeli = normalizeWaNumber(buyerWa);
+    if (!isValidWaNumber(waPembeli)) {
+      onNotify?.("Nomor WhatsApp pembeli tidak valid (format 08xxx / 628xxx).", "error");
+      return;
+    }
+    if (paymentMethod === "qris" && !activeStore.qris_image_url?.trim()) {
+      onNotify?.("Toko ini belum punya QRIS merchant. Silakan pilih Bayar Nanti / Bayar di Tempat.", "error");
+      return;
+    }
+    if (paymentMethod === "qris" && !proofImage) {
+      onNotify?.("Upload bukti pembayaran QRIS dulu sebelum mengirim pesanan.", "error");
+      return;
+    }
+    setBuyerWa(waPembeli);
+    if (savedOrderRef.current !== orderCode) {
+      savedOrderRef.current = orderCode;
+      saveBuyerOrder({
+        code: orderCode,
+        storeName: activeStore.business_name,
+        itemsText: orderItems
+          .map((p) => `${p.name} (${quantities[p.id] || 0}x)`)
+          .join(", "),
+        total: orderTotal,
+        paymentMethod,
+        proofImage: paymentMethod === "qris" ? proofImage : "",
+        pickupText: "Ambil di Lokasi UMKM",
+        buyerName: buyerName.trim(),
+        buyerWa: waPembeli,
+        createdAt: new Date().toISOString(),
+      });
+    }
+    if (paymentMethod === "qris" && proofImage) {
+      setCheckoutReminder(true);
+      return;
+    }
+    openWaTarget();
   };
 
   const pageHeading =
@@ -223,25 +435,12 @@ export function ExploreView({
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      const target = resolveOrderWaTarget(store.whatsapp, undefined);
-                      if (!isValidWaNumber(target)) {
-                        alert("Nomor WhatsApp penjual belum terdaftar.");
-                        return;
-                      }
-                      const products = store.products.slice(0, 3).map((p) => p.name).join(", ");
-                      const msg = `Halo ${store.business_name}, saya mau pesan ${products || "produk UMKM"}. Terima kasih.`;
-                      window.open(
-                        `https://wa.me/${target}?text=${encodeURIComponent(msg)}`,
-                        "_blank",
-                        "noopener,noreferrer"
-                      );
-                    }}
+                    onClick={() => openStoreCheckout(store)}
                     className="mt-3 min-h-[36px] w-full rounded-full bg-[#059669] text-xs font-bold text-white hover:bg-[#047857]"
                   >
                     <span className="inline-flex items-center gap-1.5">
-                      <MessageCircle className="h-3.5 w-3.5" />
-                      Pesan via WhatsApp
+                      <ShoppingBag className="h-3.5 w-3.5" />
+                      Pesan Sekarang
                     </span>
                   </button>
                 </div>
@@ -418,6 +617,235 @@ export function ExploreView({
           ))}
         </div>
       )}
+
+      {showCheckout && activeStore && (
+        <>
+          <div
+            aria-hidden="true"
+            onClick={closeCheckout}
+            className="fixed inset-0 z-[65] bg-[#0B1120]/55 backdrop-blur-[2px]"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Form pemesanan UMKM"
+            className="fixed inset-x-0 bottom-0 z-[70] flex max-h-[92dvh] flex-col overflow-hidden rounded-t-[28px] bg-white shadow-2xl sm:inset-y-6 sm:right-6 sm:left-auto sm:w-[min(480px,94vw)] sm:max-h-none sm:rounded-[28px]"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-[#172B25]/10 px-5 py-4">
+              <div className="min-w-0">
+                <h3 className="text-base font-extrabold text-[#172B25]">Pesan Sekarang</h3>
+                <p className="truncate text-xs text-[#64748B]">
+                  {activeStore.business_name} · Kec. {activeStore.region}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup form pemesanan"
+                onClick={closeCheckout}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#172B25]/15 text-[#172B25] hover:bg-[#F8FAF9]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
+              <section aria-label="Katalog produk">
+                <h4 className="text-xs font-extrabold tracking-wide text-[#047857] uppercase">
+                  Katalog Produk
+                </h4>
+                <div className="mt-2.5 space-y-2">
+                  {activeStore.products.map((product) => {
+                    const qty = quantities[product.id] || 0;
+                    return (
+                      <div
+                        key={product.id}
+                        className={`flex items-center gap-3 rounded-xl border border-[#172B25]/8 bg-white p-2.5 ${
+                          product.is_available ? "" : "opacity-60"
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="line-clamp-2 text-sm leading-snug font-bold text-[#172B25]">
+                            {product.name}
+                          </p>
+                          <p className="text-[11px] text-[#64748B]">
+                            Rp{product.price.toLocaleString("id-ID")} / {product.unit}
+                          </p>
+                        </div>
+                        {product.is_available ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              aria-label={`Kurangi ${product.name}`}
+                              onClick={() =>
+                                setQuantities((prev) => ({
+                                  ...prev,
+                                  [product.id]: Math.max(0, (prev[product.id] || 0) - 1),
+                                }))
+                              }
+                              className="flex h-9 w-9 items-center justify-center rounded-full border border-[#172B25]/15 text-[#172B25]"
+                            >
+                              <Minus className="h-4 w-4" />
+                            </button>
+                            <span className="w-6 text-center text-sm font-bold tabular-nums">
+                              {qty}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Tambah ${product.name}`}
+                              onClick={() =>
+                                setQuantities((prev) => ({
+                                  ...prev,
+                                  [product.id]: (prev[product.id] || 0) + 1,
+                                }))
+                              }
+                              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#059669] text-white"
+                            >
+                              <Plus className="h-4 w-4" />
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="rounded-full bg-[#FAFAFC] px-2 py-0.5 text-[10px] font-bold text-[#64748B]">
+                            Stok habis
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {activeStore.products.length === 0 && (
+                    <p className="text-[11px] text-[#64748B]">Belum ada produk tersedia.</p>
+                  )}
+                </div>
+                <div className="mt-3 flex items-center justify-between rounded-xl bg-[#ECFDF5] px-4 py-3">
+                  <span className="text-sm font-bold text-[#172B25]">Total Tagihan</span>
+                  <span className="text-base font-extrabold text-[#047857] tabular-nums">
+                    Rp{orderTotal.toLocaleString("id-ID")}
+                  </span>
+                </div>
+              </section>
+
+              <section aria-label="Data pembeli" className="space-y-3">
+                <h4 className="text-xs font-extrabold tracking-wide text-[#047857] uppercase">
+                  Data Pembeli
+                </h4>
+                <div>
+                  <label className="text-xs font-bold text-[#172B25]">Nama Lengkap Pembeli *</label>
+                  <input
+                    type="text"
+                    value={buyerName}
+                    onChange={(e) => setBuyerName(e.target.value)}
+                    className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm text-[#172B25] focus:border-[#075B43] focus:bg-white focus:outline-none"
+                    placeholder="Nama lengkap"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-[#172B25]">No. WhatsApp Pembeli *</label>
+                  <input
+                    type="tel"
+                    value={buyerWa}
+                    onChange={(e) => setBuyerWa(e.target.value)}
+                    className="mt-1 h-10 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 text-sm text-[#172B25] focus:border-[#075B43] focus:bg-white focus:outline-none"
+                    placeholder="08xxxxxxxxxx"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-[#172B25]">Catatan (opsional)</label>
+                  <textarea
+                    value={orderNote}
+                    onChange={(e) => setOrderNote(e.target.value)}
+                    rows={2}
+                    className="mt-1 w-full rounded-xl border border-[#172B25]/12 bg-[#F8FAF9] px-3 py-2 text-sm text-[#172B25] focus:border-[#075B43] focus:bg-white focus:outline-none"
+                    placeholder="Contoh: tanpa pedas, ambil sore"
+                  />
+                </div>
+              </section>
+
+              <section aria-label="Metode pembayaran" className="space-y-3">
+                <h4 className="text-xs font-extrabold tracking-wide text-[#047857] uppercase">
+                  Metode Pembayaran
+                </h4>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod("bayar_nanti")}
+                    className={`min-h-[44px] rounded-xl border px-3 text-xs font-bold ${
+                      paymentMethod === "bayar_nanti"
+                        ? "border-[#075B43] bg-[#075B43] text-white"
+                        : "border-[#172B25]/12 bg-white text-[#172B25]"
+                    }`}
+                  >
+                    Bayar Nanti (COD)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!activeStore.qris_image_url?.trim()) {
+                        onNotify?.("Toko ini belum punya QRIS merchant.", "error");
+                        return;
+                      }
+                      setPaymentMethod("qris");
+                    }}
+                    className={`min-h-[44px] rounded-xl border px-3 text-xs font-bold ${
+                      paymentMethod === "qris"
+                        ? "border-[#075B43] bg-[#075B43] text-white"
+                        : "border-[#172B25]/12 bg-white text-[#172B25]"
+                    }`}
+                  >
+                    QRIS
+                  </button>
+                </div>
+
+                {paymentMethod === "qris" && activeStore.qris_image_url?.trim() && (
+                  <div className="space-y-3 rounded-xl border border-[#172B25]/8 bg-[#F8FAF9] p-3">
+                    <p className="text-xs font-bold text-[#172B25]">Scan QRIS Toko</p>
+                    <img
+                      src={activeStore.qris_image_url}
+                      alt="QRIS"
+                      className="mx-auto h-40 w-40 rounded-lg object-contain"
+                    />
+                    <div>
+                      <label className="text-xs font-bold text-[#172B25]">Upload Bukti Transfer *</label>
+                      <label className="mt-1 flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-[#172B25]/20 bg-white px-3 py-2 text-xs text-[#64748B]">
+                        <Upload className="h-4 w-4" />
+                        <span className="truncate">{proofName || "Pilih file bukti"}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => handleProofFile(e.target.files?.[0])}
+                        />
+                      </label>
+                      {proofImage && (
+                        <img
+                          src={proofImage}
+                          alt="Bukti"
+                          className="mt-2 h-24 w-24 rounded-lg object-cover"
+                        />
+                      )}
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              {checkoutReminder && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+                  Bukti pembayaran sudah disimpan. Buka WhatsApp dan lampirkan foto bukti transfer ke chat penjual.
+                </div>
+              )}
+            </div>
+
+            <div className="border-t border-[#172B25]/10 px-5 py-4">
+              <button
+                type="button"
+                onClick={handleSendOrder}
+                className="min-h-[48px] w-full rounded-full bg-[#059669] text-sm font-bold text-white hover:bg-[#047857]"
+              >
+                {checkoutReminder ? "Buka WhatsApp & Lampirkan Bukti" : "Kirim Pesanan via WhatsApp"}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
     </div>
   );
 }

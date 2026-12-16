@@ -683,6 +683,16 @@ export function ProfileAndAuthView({
           </div>
 
           <div className="flex flex-wrap gap-2">
+            {role === "admin" && (
+              <button
+                type="button"
+                onClick={() => onNavigate("admin")}
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#047857] px-4 text-xs font-bold text-white hover:bg-[#064E3B]"
+              >
+                <Shield className="h-3.5 w-3.5" />
+                <span>Buka Dashboard Admin</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowMatcher(true)}

@@ -2,8 +2,19 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import {
   ArrowDown,
+  AlertTriangle,
   ArrowUp,
+  Backpack,
   Calculator,
+  CheckCircle2,
+  Cloud,
+  CloudRain,
+  Sparkles,
+  Sun,
+  Thermometer,
+  Umbrella,
+  Wand2,
+  Wind,
   Calendar,
   Car,
   Check,
@@ -139,6 +150,77 @@ function recalculateDayMetrics(day: ItineraryDay): ItineraryDay {
   };
 }
 
+interface WeatherSlot {
+  local_datetime: string;
+  t: number;
+  hu: number;
+  weather_desc: string;
+  tp: number | null;
+  image?: string;
+}
+
+interface WeatherDaySummary {
+  date: string;
+  slots: WeatherSlot[];
+  minTemp: number;
+  maxTemp: number;
+  dominantDesc: string;
+  needUmbrella: boolean;
+  hasHeavyRain: boolean;
+}
+
+function addDaysToDate(dateStr: string, offset: number): string {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return "";
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(y, m - 1, d + offset);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(
+    dt.getDate()
+  ).padStart(2, "0")}`;
+}
+
+function summarizeWeatherSlots(slots: WeatherSlot[]): WeatherDaySummary[] {
+  const byDate = new Map<string, WeatherSlot[]>();
+  for (const slot of slots) {
+    const date = String(slot.local_datetime || "").slice(0, 10);
+    if (!date) continue;
+    if (!byDate.has(date)) byDate.set(date, []);
+    byDate.get(date)!.push(slot);
+  }
+  const summaries: WeatherDaySummary[] = [];
+  for (const [date, daySlots] of byDate) {
+    const temps = daySlots.map((s) => Number(s.t)).filter((n) => !Number.isNaN(n));
+    const minTemp = temps.length ? Math.min(...temps) : 0;
+    const maxTemp = temps.length ? Math.max(...temps) : 0;
+    const counts = new Map<string, number>();
+    for (const s of daySlots) {
+      const key = s.weather_desc || "Berawan";
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    const dominantDesc =
+      [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || "Berawan";
+    const needUmbrella = daySlots.some(
+      (s) =>
+        /hujan/i.test(s.weather_desc || "") ||
+        (typeof s.tp === "number" && s.tp > 0.3)
+    );
+    const hasHeavyRain = daySlots.some(
+      (s) =>
+        /lebat|badai/i.test(s.weather_desc || "") ||
+        (typeof s.tp === "number" && s.tp > 5)
+    );
+    summaries.push({
+      date,
+      slots: daySlots,
+      minTemp,
+      maxTemp,
+      dominantDesc,
+      needUmbrella,
+      hasHeavyRain,
+    });
+  }
+  return summaries.sort((a, b) => a.date.localeCompare(b.date));
+}
+
 export function ItineraryPlannerView({
   places,
   user,
@@ -180,6 +262,12 @@ export function ItineraryPlannerView({
   const [savedList, setSavedList] = useState<SavedItinerary[]>([]);
   const [showAddPicker, setShowAddPicker] = useState<boolean>(false);
   const [shareLookupCode, setShareLookupCode] = useState<string>("");
+
+  // Prakiraan cuaca resmi BMKG (Kab. Pangkep)
+  const [weatherLoading, setWeatherLoading] = useState<boolean>(false);
+  const [weatherError, setWeatherError] = useState<string | null>(null);
+  const [weatherDays, setWeatherDays] = useState<WeatherDaySummary[]>([]);
+  const [packed, setPacked] = useState<Record<string, boolean>>({});
 
   const routeMapRef = useRef<HTMLDivElement | null>(null);
   const leafletRef = useRef<L.Map | null>(null);
@@ -241,6 +329,31 @@ export function ItineraryPlannerView({
       .then((res) => setSavedList(res.itineraries))
       .catch(() => {});
   }, [user]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setWeatherLoading(true);
+    setWeatherError(null);
+    fetch("/api/weather/pangkep")
+      .then(async (res) => {
+        if (!res.ok) throw new Error("Gagal memuat cuaca BMKG");
+        const data = await res.json();
+        const slots = (data?.data?.[0]?.cuaca || []).flat() as WeatherSlot[];
+        if (!cancelled) setWeatherDays(summarizeWeatherSlots(slots));
+      })
+      .catch((err) => {
+        if (!cancelled)
+          setWeatherError(
+            err instanceof Error ? err.message : "Gagal memuat cuaca BMKG"
+          );
+      })
+      .finally(() => {
+        if (!cancelled) setWeatherLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!pendingPlaceToAdd) return;
@@ -348,6 +461,31 @@ export function ItineraryPlannerView({
       perPerson: Math.round(grandEstimate / Math.max(travelers, 1)),
     };
   }, [days, travelers, transportMode, extraMealPerDay, otherNeedsIdr, totalDistanceAllDays]);
+
+  const packingItems = useMemo(() => {
+    const items = new Set<string>();
+    items.add("Sepatu nyaman & sandal cadangan");
+    items.add("Air minum, camilan, dan obat pribadi");
+    items.add("Power bank & charger");
+    items.add("Uang tunai & e-wallet");
+    if (weatherDays.some((w) => w.needUmbrella))
+      items.add("Payung / jas hujan (prakiraan hujan)");
+    if (weatherDays.some((w) => w.maxTemp >= 31))
+      items.add("Topi, kacamata hitam, dan sunscreen");
+    if (days.some((d) => d.stops.some((s) => /liukang/i.test(s.region))))
+      items.add("Jaket ringan untuk penyeberangan pulau");
+    if (budgetBreakdown.hasIslandStop)
+      items.add("Tiket penyeberangan & dokumen identitas");
+    if (days.some((d) => d.stops.some((s) => s.kind === "umkm")))
+      items.add("Tas belanja untuk oleh-oleh UMKM");
+    return Array.from(items);
+  }, [weatherDays, days, budgetBreakdown.hasIslandStop]);
+
+  const weatherForDay = (dayNum: number): WeatherDaySummary | null => {
+    if (!startDate) return null;
+    const target = addDaysToDate(startDate, dayNum - 1);
+    return weatherDays.find((w) => w.date === target) || null;
+  };
 
   useEffect(() => {
     const el = routeMapRef.current;
@@ -1135,6 +1273,14 @@ export function ItineraryPlannerView({
                         : ""}{" "}
                       · {currentDayObj.theme}
                     </p>
+                    {weatherForDay(currentDayObj.day) && (
+                      <p className="text-[11px] font-semibold text-[#075B43]">
+                        {weatherForDay(currentDayObj.day)!.dominantDesc} ·{" "}
+                        {weatherForDay(currentDayObj.day)!.minTemp}–
+                        {weatherForDay(currentDayObj.day)!.maxTemp}°C
+                        {weatherForDay(currentDayObj.day)!.needUmbrella ? " · Bawa payung" : ""}
+                      </p>
+                    )}
                     <ul className="space-y-1 text-xs text-[#172B25]">
                       {currentDayObj.stops.slice(0, 3).map((s) => (
                         <li key={s.stopId} className="flex items-center gap-2">
@@ -1245,6 +1391,176 @@ export function ItineraryPlannerView({
                   <span>Siap dibuka kembali di Riwayat Perjalanan</span>
                 </div>
               )}
+
+              {/* Cuaca resmi BMKG & peringatan perjalanan */}
+              <section className="space-y-3 rounded-3xl border border-[#172B25]/8 bg-white p-4 sm:p-5">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-[11px] font-bold tracking-wide text-[#047857] uppercase">
+                      Cuaca &amp; Peringatan
+                    </p>
+                    <h3 className="mt-0.5 text-base font-extrabold text-[#172B25] sm:text-lg">
+                      Prakiraan 3 Hari (BMKG)
+                    </h3>
+                    <p className="mt-0.5 text-xs text-[#64748B]">
+                      Sumber: Badan Meteorologi, Klimatologi, dan Geofisika (BMKG). Atribusi wajib.
+                    </p>
+                  </div>
+                  {weatherLoading && (
+                    <span className="inline-flex items-center gap-2 rounded-full bg-[#F5F5F0] px-3 py-1.5 text-xs font-semibold text-[#64748B]">
+                      <Cloud className="h-3.5 w-3.5 animate-pulse" />
+                      Memuat prakiraan...
+                    </span>
+                  )}
+                </div>
+
+                {weatherError && (
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span>
+                        Prakiraan cuaca tidak dapat dimuat: {weatherError}. Rencana tetap bisa digunakan,
+                        namun cek cuaca terbaru sebelum berangkat.
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {!weatherLoading && !weatherError && weatherDays.length > 0 && (
+                  <>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      {weatherDays.map((w) => {
+                        const dayMatch = days.find(
+                          (d) =>
+                            startDate && addDaysToDate(startDate, d.day - 1) === w.date
+                        );
+                        return (
+                          <div
+                            key={w.date}
+                            className={`rounded-2xl border p-3.5 transition-colors ${
+                              w.needUmbrella
+                                ? "border-sky-200 bg-sky-50"
+                                : "border-[#172B25]/8 bg-[#F8FAF9]"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-bold text-[#172B25]">
+                                {new Date(w.date).toLocaleDateString("id-ID", {
+                                  weekday: "short",
+                                  day: "numeric",
+                                  month: "short",
+                                })}
+                              </p>
+                              {w.needUmbrella ? (
+                                <Umbrella className="h-4 w-4 text-sky-600" />
+                              ) : (
+                                <Sun className="h-4 w-4 text-amber-500" />
+                              )}
+                            </div>
+                            <p className="mt-1 text-sm font-extrabold text-[#172B25]">
+                              {w.dominantDesc}
+                            </p>
+                            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-[#64748B]">
+                              <span className="inline-flex items-center gap-1">
+                                <Thermometer className="h-3 w-3" />
+                                {w.minTemp}–{w.maxTemp}°C
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <Wind className="h-3 w-3" />
+                                {w.slots.length} slot
+                              </span>
+                            </div>
+                            {w.needUmbrella && (
+                              <p className="mt-2 text-[11px] font-semibold text-sky-700">
+                                {w.hasHeavyRain
+                                  ? "Peringatan: hujan lebat/badai. Pertimbangkan ubah jadwal outdoor."
+                                  : "Bawa payung / jas hujan."}
+                              </p>
+                            )}
+                            {dayMatch && (
+                              <p className="mt-1 text-[10px] font-medium text-[#075B43]">
+                                Hari {dayMatch.day} itinerary Anda
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {days.some((d) => weatherForDay(d.day)?.needUmbrella) && (
+                      <div className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-800">
+                        <div className="flex items-start gap-2">
+                          <Umbrella className="mt-0.5 h-4 w-4 shrink-0" />
+                          <span>
+                            Beberapa hari prakiraan hujan. Siapkan payung/jas hujan, sepatu anti-slip, dan
+                            cadangan waktu perjalanan.
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {!weatherLoading && !weatherError && weatherDays.length === 0 && (
+                  <p className="text-xs text-[#64748B]">
+                    Prakiraan BMKG belum tersedia. Coba muat ulang halaman.
+                  </p>
+                )}
+              </section>
+
+              {/* Checklist persiapan perjalanan */}
+              <section className="space-y-3 rounded-3xl border border-[#172B25]/8 bg-white p-4 sm:p-5">
+                <div className="flex items-center gap-2">
+                  <Backpack className="h-4 w-4 text-[#075B43]" />
+                  <h3 className="text-base font-extrabold text-[#172B25] sm:text-lg">
+                    Yang Dibawa &amp; Rencana
+                  </h3>
+                </div>
+                <p className="text-xs text-[#64748B]">
+                  Checklist otomatis berdasarkan rute, cuaca, dan destinasi Anda.
+                </p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {packingItems.map((item) => {
+                    const checked = Boolean(packed[item]);
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() =>
+                          setPacked((prev) => ({ ...prev, [item]: !prev[item] }))
+                        }
+                        className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs transition-colors ${
+                          checked
+                            ? "border-[#075B43]/30 bg-[#EAF4EF] text-[#075B43]"
+                            : "border-[#172B25]/8 bg-[#F8FAF9] text-[#172B25] hover:bg-white"
+                        }`}
+                      >
+                        <CheckCircle2
+                          className={`h-4 w-4 shrink-0 ${
+                            checked ? "text-[#075B43]" : "text-[#94A3B8]"
+                          }`}
+                        />
+                        <span className={checked ? "line-through opacity-70" : ""}>{item}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {days.length > 0 && (
+                  <div className="rounded-2xl bg-[#F5F5F0] p-3.5 text-xs text-[#475569]">
+                    <p className="font-bold text-[#172B25]">Rencana singkat</p>
+                    <ul className="mt-1.5 space-y-1">
+                      <li>• Mulai pagi di titik pertama, ikuti urutan rute untuk hemat waktu.</li>
+                      <li>• Siapkan cadangan waktu 15–30 menit antar destinasi.</li>
+                      {weatherDays.some((w) => w.needUmbrella) && (
+                        <li>• Prioritaskan destinasi indoor saat hujan.</li>
+                      )}
+                      {budgetBreakdown.hasIslandStop && (
+                        <li>• Cek jadwal penyeberangan sebelum berangkat ke pulau.</li>
+                      )}
+                    </ul>
+                  </div>
+                )}
+              </section>
 
               {currentDayObj && (
                 <>

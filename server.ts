@@ -804,6 +804,27 @@ export async function createApp() {
     }
   });
 
+  // Prakiraan cuaca resmi BMKG (proxy same-origin) untuk Kabupaten Pangkep
+  app.get("/api/weather/pangkep", async (_req, res) => {
+    try {
+      const response = await fetch(
+        "https://api.bmkg.go.id/publik/prakiraan-cuaca?adm4=73.10.04.1001"
+      );
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const payload = await response.json();
+      res.setHeader(
+        "Cache-Control",
+        "public, max-age=1800, stale-while-revalidate=3600"
+      );
+      res.json(payload);
+    } catch (err) {
+      console.error("Weather proxy error:", err);
+      res.status(502).json({
+        error: "Prakiraan cuaca BMKG sedang tidak dapat dimuat.",
+      });
+    }
+  });
+
   // Live Chat Pengunjung <-> Super Admin (tersimpan di database, sinkron antar perangkat via polling)
   app.post("/api/chat/sessions", async (req, res) => {
     try {

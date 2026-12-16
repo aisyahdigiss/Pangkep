@@ -3604,7 +3604,8 @@ ${storiesText}`;
           whatsapp = COALESCE(?, whatsapp),
           payment_method = COALESCE(?, payment_method),
           qris_image_url = ?,
-          status = COALESCE(?, status)
+          status = COALESCE(?, status),
+          place_id = CASE WHEN ? = 1 THEN ? ELSE place_id END
         WHERE id = ?`,
         args: [
           b.ownerName ?? null,
@@ -3616,6 +3617,8 @@ ${storiesText}`;
           b.paymentMethod ?? null,
           b.qrisImageUrl !== undefined ? (b.qrisImageUrl ? String(b.qrisImageUrl) : null) : null,
           b.status ?? null,
+          b.placeId !== undefined ? 1 : 0,
+          b.placeId !== undefined ? (b.placeId ? Number(b.placeId) : null) : null,
           id,
         ],
       });

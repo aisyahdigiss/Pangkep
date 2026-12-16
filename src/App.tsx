@@ -837,6 +837,7 @@ export default function App() {
                 <AdminDashboardView
                   user={user}
                   categories={categories}
+                  places={places}
                   onRefreshPublicData={loadPublicData}
                   onNotify={notify}
                   onLogout={handleLogout}

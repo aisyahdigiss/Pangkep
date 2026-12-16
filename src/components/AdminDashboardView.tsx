@@ -43,6 +43,7 @@ import {
 interface AdminDashboardViewProps {
   user?: UserProfile | null;
   categories: Category[];
+  places?: Place[];
   onRefreshPublicData: () => Promise<void>;
   onNotify: (msg: string, type?: "success" | "error") => void;
   onLogout?: () => void;
@@ -65,6 +66,7 @@ const SHIP_STATUS_LABELS: Record<string, string> = {
 export function AdminDashboardView({
   user,
   categories,
+  places,
   onRefreshPublicData,
   onNotify,
   onLogout,
@@ -907,7 +909,7 @@ export function AdminDashboardView({
           )}
 
           {tab === "umkm" && (
-            <AdminUmkmSection onRefreshPublicData={onRefreshPublicData} onNotify={onNotify} />
+            <AdminUmkmSection onRefreshPublicData={onRefreshPublicData} onNotify={onNotify} places={places} />
           )}
 
           {tab === "districts" && (

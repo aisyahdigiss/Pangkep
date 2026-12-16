@@ -557,6 +557,18 @@ export default function App() {
 
             {/* Theme toggle + user profile avatar */}
             <div className="ml-auto flex shrink-0 items-center gap-2 md:ml-0">
+              {user?.role === "admin" && (
+                <button
+                  type="button"
+                  onClick={() => navigate("admin")}
+                  title="Buka Dashboard Admin"
+                  aria-label="Buka Dashboard Admin"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#047857] px-3 text-xs font-extrabold text-white hover:bg-[#064E3B]"
+                >
+                  <Shield className="h-4 w-4" />
+                  <span>Admin</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}

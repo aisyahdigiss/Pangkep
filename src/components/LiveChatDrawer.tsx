@@ -48,6 +48,7 @@ export function LiveChatDrawer({ open, onClose, onMarkRead, onNavigate }: LiveCh
   const [errorMsg, setErrorMsg] = useState("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const autoReplySessionRef = useRef<string>("");
 
   // Muat sesi saya dari server bila sudah ada.
   useEffect(() => {
@@ -140,20 +141,29 @@ export function LiveChatDrawer({ open, onClose, onMarkRead, onNavigate }: LiveCh
       setSession(updated);
       setDraft("");
 
-      const lower = text.toLowerCase();
-      const wantsAdmin =
-        lower.includes("tanya admin") ||
-        lower.includes("admin langsung") ||
-        lower.includes("manusia") ||
-        lower.includes("operator");
-      window.setTimeout(() => {
-        const reply = wantsAdmin
-          ? "Siap, saya teruskan ke Super Admin ya. Tuliskan keperluan Anda dengan jelas di sini — admin akan membalas langsung di percakapan ini. Sesi Anda tercatat di History & Rekap Live Chat Dashboard Admin."
-          : smartAutoReply(text, s.topic);
-        void sendMessageRemote(s.id, "auto", reply)
-          .then((withAuto) => setSession(withAuto))
-          .catch(() => {});
-      }, 650);
+      // Auto-reply Daeng Uda hanya sekali per sesi, dan tidak dikirim bila
+      // Super Admin sudah membalas. Setelah itu pengunjung cukup menunggu
+      // balasan Super Admin tanpa perlu mengirim pesan lagi.
+      const alreadyHandled = updated.messages.some(
+        (m) => m.role === "auto" || m.role === "admin"
+      );
+      if (!alreadyHandled && autoReplySessionRef.current !== s.id) {
+        autoReplySessionRef.current = s.id;
+        const lower = text.toLowerCase();
+        const wantsAdmin =
+          lower.includes("tanya admin") ||
+          lower.includes("admin langsung") ||
+          lower.includes("manusia") ||
+          lower.includes("operator");
+        window.setTimeout(() => {
+          const reply = wantsAdmin
+            ? "Siap, saya teruskan ke Super Admin ya. Tuliskan keperluan Anda dengan jelas di sini — admin akan membalas langsung di percakapan ini. Sesi Anda tercatat di History & Rekap Live Chat Dashboard Admin."
+            : smartAutoReply(text, s.topic);
+          void sendMessageRemote(s.id, "auto", reply)
+            .then((withAuto) => setSession(withAuto))
+            .catch(() => {});
+        }, 650);
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Gagal mengirim pesan. Coba lagi.");
     } finally {
@@ -316,6 +326,13 @@ export function LiveChatDrawer({ open, onClose, onMarkRead, onNavigate }: LiveCh
                   Tulis pesan pertama Anda di bawah, atau tap salah satu pertanyaan cepat.
                 </p>
               )}
+              {messages.length > 0 &&
+                messages[messages.length - 1].role === "visitor" &&
+                messages.some((m) => m.role === "auto" || m.role === "admin") && (
+                  <p className="rounded-2xl bg-[#EAF4EF] px-3.5 py-2.5 text-center text-[11px] font-semibold text-[#075B43]">
+                    Pesan Anda sudah diterima. Mohon tunggu balasan Super Admin di percakapan ini.
+                  </p>
+                )}
             </>
           )}
 

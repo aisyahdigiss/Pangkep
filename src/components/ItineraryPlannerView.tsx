@@ -262,6 +262,9 @@ export function ItineraryPlannerView({
   const [savedList, setSavedList] = useState<SavedItinerary[]>([]);
   const [showAddPicker, setShowAddPicker] = useState<boolean>(false);
   const [shareLookupCode, setShareLookupCode] = useState<string>("");
+  const [planningMode, setPlanningMode] = useState<"auto" | "manual">("auto");
+  const [autoUpdate, setAutoUpdate] = useState<boolean>(false);
+  const timelineSectionRef = useRef<HTMLDivElement | null>(null);
 
   // Prakiraan cuaca resmi BMKG (Kab. Pangkep)
   const [weatherLoading, setWeatherLoading] = useState<boolean>(false);
@@ -601,6 +604,9 @@ export function ItineraryPlannerView({
       setActiveDay(1);
       setTripTitle(`ExplorePangkep ${effectiveDays} Hari`);
       setPrefsOpen(false);
+      setTimeout(() => {
+        timelineSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 120);
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : "Gagal menyusun itinerary",
@@ -610,6 +616,13 @@ export function ItineraryPlannerView({
       setGenerating(false);
     }
   };
+
+  useEffect(() => {
+    if (!autoUpdate) return;
+    if (places.length === 0) return;
+    handleGenerate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoUpdate, effectiveDays, interests, budgetTier, pace, mustVisitIds, places.length]);
 
   const appendPlaceToDay = (p: Place, targetDay: number) => {
     setDays((prev) =>
@@ -788,6 +801,126 @@ export function ItineraryPlannerView({
       </div>
 
       <div className="space-y-6">
+        {/* Ringkasan perjalanan yang wow */}
+        {days.length > 0 && (
+          <section className="overflow-hidden rounded-3xl border border-[#172B25]/8 bg-gradient-to-br from-[#075B43] to-[#047857] p-5 text-white shadow-lg sm:p-6">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-[11px] font-bold tracking-wide text-emerald-100 uppercase">
+                  Ringkasan Perjalanan
+                </p>
+                <h2 className="mt-1 text-xl font-extrabold sm:text-2xl">{tripTitle}</h2>
+                <p className="mt-1 text-xs text-emerald-100">
+                  {days.length} Hari · {days.reduce((s, d) => s + d.stops.length, 0)} titik ·{" "}
+                  {totalDistanceAllDays} km · Est. Rp{budgetBreakdown.grandEstimate.toLocaleString("id-ID")}
+                </p>
+                {weatherForDay(activeDay) && (
+                  <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
+                    {weatherForDay(activeDay)!.needUmbrella ? (
+                      <Umbrella className="h-3.5 w-3.5" />
+                    ) : (
+                      <Sun className="h-3.5 w-3.5" />
+                    )}
+                    Hari ini: {weatherForDay(activeDay)!.dominantDesc} ·{" "}
+                    {weatherForDay(activeDay)!.minTemp}–{weatherForDay(activeDay)!.maxTemp}°C
+                    {weatherForDay(activeDay)!.needUmbrella ? " · bawa payung" : ""}
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPlannerTab("budget")}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-white/15 px-4 text-xs font-bold text-white transition-colors hover:bg-white/25"
+                >
+                  <Wallet className="h-3.5 w-3.5" />
+                  Anggaran
+                </button>
+                <button
+                  type="button"
+                  onClick={handleShareTrip}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-white px-4 text-xs font-bold text-[#075B43] transition-colors hover:bg-emerald-50"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  Bagikan
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Mode perencanaan */}
+        <section className="grid grid-cols-1 gap-3 rounded-3xl border border-[#172B25]/8 bg-white p-4 sm:grid-cols-2 sm:p-5">
+          <button
+            type="button"
+            onClick={() => {
+              setPlanningMode("auto");
+              setPrefsOpen(true);
+            }}
+            className={`flex items-start gap-3 rounded-2xl border p-4 text-left transition-colors ${
+              planningMode === "auto"
+                ? "border-[#075B43] bg-[#EAF4EF]"
+                : "border-[#172B25]/8 bg-[#F8FAF9] hover:bg-white"
+            }`}
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#075B43] text-white">
+              <Sparkles className="h-5 w-5" />
+            </span>
+            <span>
+              <span className="block text-sm font-bold text-[#172B25]">Otomatis</span>
+              <span className="mt-0.5 block text-xs text-[#64748B]">
+                Isi minat &amp; durasi, rute disusun otomatis. Bisa diperbarui otomatis saat filter berubah.
+              </span>
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPlanningMode("manual");
+              setShowAddPicker(true);
+            }}
+            className={`flex items-start gap-3 rounded-2xl border p-4 text-left transition-colors ${
+              planningMode === "manual"
+                ? "border-[#075B43] bg-[#EAF4EF]"
+                : "border-[#172B25]/8 bg-[#F8FAF9] hover:bg-white"
+            }`}
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#059669] text-white">
+              <Wand2 className="h-5 w-5" />
+            </span>
+            <span>
+              <span className="block text-sm font-bold text-[#172B25]">Manual</span>
+              <span className="mt-0.5 block text-xs text-[#64748B]">
+                Susun sendiri: tambah destinasi, kuliner, UMKM, dan atur urutan.
+              </span>
+            </span>
+          </button>
+        </section>
+
+        {planningMode === "auto" && (
+          <div className="flex items-center justify-between rounded-2xl border border-[#172B25]/8 bg-white px-4 py-3">
+            <div>
+              <p className="text-xs font-bold text-[#172B25]">Perbarui otomatis</p>
+              <p className="text-[11px] text-[#64748B]">
+                Rute dibuat ulang saat minat, durasi, atau budget berubah.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAutoUpdate((v) => !v)}
+              className={`relative h-7 w-12 rounded-full transition-colors ${
+                autoUpdate ? "bg-[#075B43]" : "bg-[#CBD5E1]"
+              }`}
+            >
+              <span
+                className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-transform ${
+                  autoUpdate ? "translate-x-6" : "translate-x-1"
+                }`}
+              />
+            </button>
+          </div>
+        )}
+
         {/* Collapsible Preferences */}
         <section className="overflow-hidden rounded-3xl border border-[#172B25]/8 bg-white">
           <button
@@ -1255,7 +1388,7 @@ export function ItineraryPlannerView({
               </div>
             </section>
           ) : (
-            <>
+            <div ref={timelineSectionRef} className="space-y-5">
               {/* Compact Summary Preview Card */}
               {currentDayObj && currentDayObj.stops.length > 0 && (
                 <div className="flex flex-col gap-4 rounded-3xl border border-[#172B25]/8 bg-white p-5 sm:flex-row sm:items-center">
@@ -1639,6 +1772,22 @@ export function ItineraryPlannerView({
                                   {stop.note}
                                 </p>
 
+                                <div className="mt-2 flex flex-wrap gap-1.5">
+                                  {(stop.kind === "culinary"
+                                    ? ["Cicipi menu lokal", "Foto hidangan", "Tanya rekomendasi"]
+                                    : stop.kind === "umkm"
+                                      ? ["Beli oleh-oleh", "Lihat proses", "Catat kontak"]
+                                      : ["Foto spot", "Jelajah area", "Cari info lokal"]
+                                  ).map((act) => (
+                                    <span
+                                      key={act}
+                                      className="rounded-full bg-[#F0FDF4] px-2.5 py-1 text-[10px] font-semibold text-[#047857]"
+                                    >
+                                      {act}
+                                    </span>
+                                  ))}
+                                </div>
+
                                 <div className="mt-3 flex flex-wrap items-center gap-2">
                                   <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#F8FAF9] px-2.5 py-1.5 text-[11px] font-semibold text-[#475569] tabular-nums">
                                     <Navigation className="h-3 w-3 text-[#047857]" />
@@ -1762,7 +1911,7 @@ export function ItineraryPlannerView({
                   )}
                 </>
               )}
-            </>
+            </div>
           )}
 
           {/* Saved Trips / Travel History */}

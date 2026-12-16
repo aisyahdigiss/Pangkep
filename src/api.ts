@@ -76,6 +76,12 @@ export function getAdminToken(): string | null {
   return memoryAdminToken;
 }
 
+// Token admin untuk request non-apiFetch (mis. live chat): token passcode
+// dashboard, atau token login akun admin bila masuk lewat halaman profil.
+export function getAdminAuthToken(): string | null {
+  return memoryAdminToken || getAuthToken();
+}
+
 async function apiFetch<T>(
   url: string,
   options: RequestInit & { useAdminToken?: boolean } = {}

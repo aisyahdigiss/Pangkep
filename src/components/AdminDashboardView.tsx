@@ -17,7 +17,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { api, getAdminToken, setAdminToken } from "../api";
+import { api, getAdminAuthToken, getAdminToken, setAdminToken } from "../api";
 import { compressImageFile, imageFallbackHandler } from "../lib/imageCompress";
 import type {
   Category,
@@ -106,8 +106,9 @@ export function AdminDashboardView({
   useEffect(() => {
     let cancelled = false;
     const syncChatBadge = () => {
-      if (!getAdminToken()) return;
-      fetchAllSessions(getAdminToken())
+      const token = getAdminAuthToken();
+      if (!token) return;
+      fetchAllSessions(token)
         .then((rows) => {
           if (!cancelled) setLiveChatPending(rows.filter((s) => s.status === "pending").length);
         })

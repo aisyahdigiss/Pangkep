@@ -9,7 +9,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { getAdminToken } from "../api";
+import { getAdminAuthToken as getAdminToken } from "../api";
 import {
   chatStatusLabel,
   deleteSessionRemote,

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { Compass, LayoutGrid, List, MapPin, RotateCcw, Search, Store } from "lucide-react";
+import { Compass, LayoutGrid, List, MapPin, MessageCircle, RotateCcw, Search, Store } from "lucide-react";
 import { api } from "../api";
 import type { Category, Place, UmkmStore } from "../types";
+import { isValidWaNumber, normalizeWaNumber, resolveOrderWaTarget } from "../lib/waNumber";
 import { PlaceCard } from "./PlaceCard";
 
 interface ExploreViewProps {
@@ -194,9 +195,6 @@ export function ExploreView({
 
           <div className="no-scrollbar -mx-1 flex gap-3 overflow-x-auto px-1 pb-1">
             {stores.map((store) => {
-              const linkedPlace = store.place_id
-                ? places.find((p) => p.id === store.place_id)
-                : undefined;
               return (
                 <div
                   key={store.id}
@@ -225,11 +223,26 @@ export function ExploreView({
                   </div>
                   <button
                     type="button"
-                    disabled={!linkedPlace}
-                    onClick={() => linkedPlace && onSelectPlace(linkedPlace)}
-                    className="mt-3 min-h-[36px] w-full rounded-full bg-[#059669] text-xs font-bold text-white hover:bg-[#047857] disabled:bg-[#FAFAFC] disabled:text-[#64748B]"
+                    onClick={() => {
+                      const target = resolveOrderWaTarget(store.whatsapp, undefined);
+                      if (!isValidWaNumber(target)) {
+                        alert("Nomor WhatsApp penjual belum terdaftar.");
+                        return;
+                      }
+                      const products = store.products.slice(0, 3).map((p) => p.name).join(", ");
+                      const msg = `Halo ${store.business_name}, saya mau pesan ${products || "produk UMKM"}. Terima kasih.`;
+                      window.open(
+                        `https://wa.me/${target}?text=${encodeURIComponent(msg)}`,
+                        "_blank",
+                        "noopener,noreferrer"
+                      );
+                    }}
+                    className="mt-3 min-h-[36px] w-full rounded-full bg-[#059669] text-xs font-bold text-white hover:bg-[#047857]"
                   >
-                    {linkedPlace ? "Buka Toko & Pesan" : "Halaman toko belum tertaut"}
+                    <span className="inline-flex items-center gap-1.5">
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      Pesan via WhatsApp
+                    </span>
                   </button>
                 </div>
               );

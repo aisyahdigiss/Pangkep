@@ -909,7 +909,7 @@ export function AdminDashboardView({
           )}
 
           {tab === "umkm" && (
-            <AdminUmkmSection onRefreshPublicData={onRefreshPublicData} onNotify={onNotify} places={places} />
+            <AdminUmkmSection onRefreshPublicData={onRefreshPublicData} onNotify={onNotify} />
           )}
 
           {tab === "districts" && (

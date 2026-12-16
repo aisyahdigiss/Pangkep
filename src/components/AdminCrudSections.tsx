@@ -815,11 +815,9 @@ interface ProductDraft {
 export function AdminUmkmSection({
   onRefreshPublicData,
   onNotify,
-  places: placesProp,
 }: {
   onRefreshPublicData: () => Promise<void>;
   onNotify: (msg: string, type?: "success" | "error") => void;
-  places?: Place[];
 }) {
   const [partners, setPartners] = useState<Array<UmkmProfile & { owner_email?: string; product_count?: number }>>([]);
   const [loading, setLoading] = useState(true);
@@ -836,8 +834,6 @@ export function AdminUmkmSection({
   const [qrisImage, setQrisImage] = useState("");
   const [status, setStatus] = useState("approved");
   const [products, setProducts] = useState<ProductDraft[]>([]);
-  const [placeId, setPlaceId] = useState<string>("");
-  const [places, setPlaces] = useState<Place[]>(placesProp ?? []);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [statusBusy, setStatusBusy] = useState<number | null>(null);
@@ -864,23 +860,6 @@ export function AdminUmkmSection({
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => {
-    if (placesProp && placesProp.length > 0) {
-      setPlaces(placesProp);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await api.getPlaces({});
-        if (!cancelled) setPlaces(res.places ?? []);
-      } catch {
-        // ignore
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [placesProp]);
 
   const setPartnerStatus = async (
     partner: UmkmProfile,
@@ -926,7 +905,7 @@ export function AdminUmkmSection({
   const openCreate = () => {
     setEditing(null); setBusinessName(""); setOwnerName(""); setWhatsapp("");
     setCategory("Produk UMKM"); setRegion("Pangkajene"); setVillage("");
-    setPaymentMethod("bayar_nanti"); setQrisImage(""); setStatus("approved"); setPlaceId("");
+    setPaymentMethod("bayar_nanti"); setQrisImage(""); setStatus("approved");
     setProducts([{ name: "", price: "", unit: "porsi", description: "", imageUrl: "", isAvailable: true }]);
     setModal("create");
   };
@@ -936,7 +915,6 @@ export function AdminUmkmSection({
     setWhatsapp(p.whatsapp); setCategory(p.category); setRegion(p.region);
     setVillage(p.village ?? ""); setPaymentMethod(p.payment_method === "qris" ? "qris" : "bayar_nanti");
     setQrisImage(p.qris_image_url ?? ""); setStatus(p.status);
-    setPlaceId(p.place_id ? String(p.place_id) : "");
     setProducts([{ name: "", price: "", unit: "porsi", description: "", imageUrl: "", isAvailable: true }]);
     setModal("edit");
     // Load existing products via public store endpoint if available
@@ -968,7 +946,6 @@ export function AdminUmkmSection({
         await api.adminCreateUmkm({
           businessName, ownerName, whatsapp, category, region, village: village || undefined,
           paymentMethod, qrisImageUrl: paymentMethod === "qris" ? (qrisImage || undefined) : undefined,
-          placeId: placeId ? Number(placeId) : null,
           products: cleanProducts.length ? cleanProducts : undefined,
         });
         onNotify("UMKM baru berhasil ditambahkan. Counter 135 + N bertambah otomatis.", "success");
@@ -977,7 +954,7 @@ export function AdminUmkmSection({
           businessName, ownerName, whatsapp, category, region,
           village, paymentMethod,
           qrisImageUrl: paymentMethod === "qris" ? qrisImage : "",
-          status, placeId: placeId ? Number(placeId) : null,
+          status,
           products: cleanProducts,
         });
         onNotify("Data UMKM berhasil diperbarui. Counter diperbarui otomatis.", "success");
@@ -1164,18 +1141,6 @@ export function AdminUmkmSection({
                     <option key={v.code} value={v.name}>{v.name} ({v.code})</option>
                   ))}
                 </select>
-              </div>
-              <div className="sm:col-span-2">
-                <label className={labelCls}>Hubungkan ke Halaman Tempat (opsional)</label>
-                <select value={placeId} onChange={(e) => setPlaceId(e.target.value)} className={inputCls}>
-                  <option value="">— Tidak dihubungkan (toko belum tertaut) —</option>
-                  {places.map((p) => (
-                    <option key={p.id} value={p.id}>{p.name} ({p.region})</option>
-                  ))}
-                </select>
-                <p className="mt-1 text-[11px] text-[#64748B]">
-                  Pilih tempat agar pengunjung bisa klik “Buka Toko & Pesan” dan memesan produk.
-                </p>
               </div>
             </div>
 

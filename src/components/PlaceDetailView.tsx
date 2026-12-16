@@ -140,8 +140,9 @@ export function PlaceDetailView({
   // Pesanan UMKM via WhatsApp
   const [store, setStore] = useState<UmkmStore | null>(null);
   const [quantities, setQuantities] = useState<Record<number, number>>({});
-  const [pickupMode, setPickupMode] = useState<"pickup" | "draiv">("pickup");
-  const [deliveryAddress, setDeliveryAddress] = useState("");
+  // Hanya ambil di lokasi UMKM (opsi Antar/drive dihapus).
+  const pickupMode = "pickup" as const;
+  const deliveryAddress = "";
   const [paymentMethod, setPaymentMethod] = useState<"qris" | "bayar_nanti">("bayar_nanti");
   const [orderNote, setOrderNote] = useState("");
   const [showCheckout, setShowCheckout] = useState(false);
@@ -297,10 +298,7 @@ export function PlaceDetailView({
           product.price * (quantities[product.id] || 0)
         )}`
     );
-    const pengambilan =
-      pickupMode === "pickup"
-        ? "Ambil di Tempat"
-        : `Antar ke: ${deliveryAddress.trim() || "-"}`;
+    const pengambilan = "Ambil di Tempat";
     const metodePembayaran =
       paymentMethod === "qris"
         ? "QRIS Dinamis (Sudah Upload Bukti Bayar)"
@@ -421,10 +419,6 @@ export function PlaceDetailView({
       onNotify("Nomor WhatsApp pembeli tidak valid (format 08xxx / 628xxx).", "error");
       return;
     }
-    if (pickupMode === "draiv" && deliveryAddress.trim().length < 5) {
-      onNotify("Isi alamat / patokan pengantaran untuk opsi Antar.", "error");
-      return;
-    }
     if (paymentMethod === "qris" && !store.qris_image_url?.trim()) {
       onNotify("Toko ini belum punya QRIS merchant. Silakan pilih Bayar Nanti / Bayar di Tempat.", "error");
       return;
@@ -445,10 +439,7 @@ export function PlaceDetailView({
         total: orderTotal,
         paymentMethod,
         proofImage: paymentMethod === "qris" ? proofImage : "",
-        pickupText:
-          pickupMode === "pickup"
-            ? "Ambil di Tempat"
-            : `Antar ke: ${deliveryAddress.trim()}`,
+        pickupText: "Ambil di Tempat",
         buyerName: buyerName.trim(),
         buyerWa: waPembeli,
         createdAt: new Date().toISOString(),
@@ -1066,34 +1057,9 @@ export function PlaceDetailView({
                       <h4 className="text-xs font-extrabold tracking-wide text-[#047857] uppercase">
                         Metode Pengambilan
                       </h4>
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        {[
-                          { id: "pickup" as const, label: "Ambil di Lokasi UMKM" },
-                          { id: "draiv" as const, label: "Antar ke Lokasi / Titik Wisata" },
-                        ].map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => setPickupMode(opt.id)}
-                            className={`min-h-[44px] rounded-xl border px-3 text-xs font-bold ${
-                              pickupMode === opt.id
-                                ? "border-[#059669] bg-[#ECFDF5] text-[#047857]"
-                                : "border-[#172B25]/12 bg-white text-[#64748B]"
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                      {pickupMode === "draiv" && (
-                        <input
-                          type="text"
-                          value={deliveryAddress}
-                          onChange={(e) => setDeliveryAddress(e.target.value)}
-                          placeholder="Alamat / patokan pengantaran (wajib untuk opsi Antar)"
-                          className="h-11 w-full rounded-xl border border-[#172B25]/12 bg-white px-3.5 text-sm focus:border-[#059669] focus:outline-none"
-                        />
-                      )}
+                      <p className="rounded-xl border border-[#059669]/20 bg-[#ECFDF5] px-3.5 py-2.5 text-xs font-bold text-[#047857]">
+                        Ambil di Lokasi UMKM
+                      </p>
                       <div>
                         <label htmlFor="checkout-note" className="text-xs font-bold text-[#172B25]">
                           Catatan Tambahan
